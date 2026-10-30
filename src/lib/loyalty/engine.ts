@@ -40,7 +40,7 @@ export function tierForPoints(earned12m: number): TierId {
 export function tierProgress(earned12m: number) {
   const currentId = tierForPoints(earned12m);
   const idx = TIERS.findIndex((t) => t.id === currentId);
-  const current = TIERS[idx];
+  const current = TIERS[idx]!;
   const next = TIERS[idx + 1];
   if (!next) return { current, next: null, remaining: 0, percent: 100 };
   const span = next.minPoints - current.minPoints;
@@ -177,7 +177,7 @@ export function applyPurchase(
     amount: input.amount,
     rate: earnRate,
     multiplier: calc.multiplier,
-    delayed: input.delayed,
+    ...(input.delayed ? { delayed: true } : {}),
     createdAt: now.toISOString(),
   };
 
@@ -217,7 +217,7 @@ export function applyPurchase(
 
   return {
     state: next,
-    outcome: { customer: updated, base: calc.base, multiplier: calc.multiplier, points: calc.total, tierUpgradedTo: upgraded ? newTier : undefined },
+    outcome: { customer: updated, base: calc.base, multiplier: calc.multiplier, points: calc.total, ...(upgraded ? { tierUpgradedTo: newTier } : {}) },
   };
 }
 

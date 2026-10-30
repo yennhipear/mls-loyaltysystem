@@ -111,5 +111,5 @@ export function useLoyalty() {
 
 export function useActiveCustomer() {
   const { state } = useLoyalty();
-  return state.customers.find((c) => c.id === state.activeCustomerId) ?? state.customers[0];
+  return (state.customers.find((c) => c.id === state.activeCustomerId) ?? state.customers[0])!;
 }

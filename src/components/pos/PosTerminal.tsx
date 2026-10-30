@@ -46,7 +46,7 @@ export function PosTerminal() {
   const [result, setResult] = useState<Result | null>(null);
 
   const member = memberId ? state.customers.find((c) => c.id === memberId) ?? null : null;
-  const lines = PRODUCTS.filter((p) => cart[p.id]).map((p) => ({ ...p, qty: cart[p.id] }));
+  const lines = PRODUCTS.filter((p) => cart[p.id]).map((p) => ({ ...p, qty: cart[p.id] ?? 0 }));
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const estimate = member
     ? calcEarnedPoints(total, state.settings.earnRate, member.tier === "vip", state.settings.vipPromoActive)
