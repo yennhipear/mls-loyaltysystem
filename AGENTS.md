@@ -8,3 +8,8 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Loyalty business logic lives as pure functions in `src/lib/loyalty/engine.ts` (tested in `engine.test.ts`); UI only calls store actions — keeps rules testable and portable to a real backend.
+- Prototype state is a client-side store (`src/lib/loyalty/store.tsx`) persisted to localStorage, seeded from `seed.ts`; types in `types.ts` mirror future DB tables — swap the store for a backend without touching screens.
+- The `/` page hosts both actors side by side (POS terminal + customer phone app) sharing one store, so cross-actor flows are visible live.

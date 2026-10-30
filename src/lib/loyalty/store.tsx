@@ -1,0 +1,115 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
+
+import * as engine from "./engine";
+import { createSeedState } from "./seed";
+import type { LoyaltyState, Settings } from "./types";
+
+const STORAGE_KEY = "mls-loyalty-prototype-v1";
+
+function createStore() {
+  let state: LoyaltyState = createSeedState();
+  const listeners = new Set<() => void>();
+  const set = (next: LoyaltyState) => {
+    state = next;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+    listeners.forEach((l) => l());
+  };
+  const get = () => state;
+
+  return {
+    get,
+    subscribe(l: () => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    hydrate() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          state = JSON.parse(raw) as LoyaltyState;
+          listeners.forEach((l) => l());
+        }
+      } catch {
+        /* ignore */
+      }
+    },
+    actions: {
+      reset() {
+        set(engine.appendLog(createSeedState(), "DEMO", "Khôi phục dữ liệu mẫu"));
+      },
+      setActiveCustomer(id: string) {
+        set({ ...get(), activeCustomerId: id });
+      },
+      updateSettings(patch: Partial<Settings>, ref = "UC-05", message?: string) {
+        let next = { ...get(), settings: { ...get().settings, ...patch } };
+        if (message) next = engine.appendLog(next, ref, message, "info");
+        set(next);
+      },
+      logEvent(ref: string, message: string, level: "info" | "success" | "warn" | "error" = "info") {
+        set(engine.appendLog(get(), ref, message, level));
+      },
+      register(phone: string, name: string) {
+        const res = engine.registerMember(get(), phone, name);
+        if (res.ok) set(res.state);
+        else if (res.reason === "duplicate") set(engine.appendLog(get(), "BR-07", `Số ${engine.normalizePhone(phone)} đã tồn tại — từ chối đăng ký`, "warn"));
+        return res;
+      },
+      purchase(input: { customerId: string; invoiceId: string; amount: number }) {
+        const { state: next, outcome } = engine.applyPurchase(get(), input);
+        set(next);
+        return outcome;
+      },
+      queuePurchase(input: { customerId: string; invoiceId: string; amount: number }) {
+        set(engine.queuePurchase(get(), input));
+      },
+      syncQueue() {
+        const res = engine.syncQueue({ ...get(), settings: { ...get().settings, loyaltyOffline: false } });
+        set(engine.appendLog(res.state, "NFR-02", `Loyalty hoạt động trở lại — đồng bộ bù ${res.synced} giao dịch`, "success"));
+        return res.synced;
+      },
+      redeem(customerId: string, voucherId: string) {
+        const res = engine.redeemVoucher(get(), customerId, voucherId);
+        set(res.state);
+        return res;
+      },
+      markNotificationsRead(customerId: string) {
+        const s = get();
+        if (!s.notifications.some((n) => n.customerId === customerId && !n.read)) return;
+        set({ ...s, notifications: s.notifications.map((n) => (n.customerId === customerId ? { ...n, read: true } : n)) });
+      },
+    },
+  };
+}
+
+type Store = ReturnType<typeof createStore>;
+const StoreContext = createContext<Store | null>(null);
+
+export function LoyaltyProvider({ children }: { children: ReactNode }) {
+  const ref = useRef<Store | null>(null);
+  if (!ref.current) ref.current = createStore();
+  useEffect(() => {
+    ref.current!.hydrate();
+  }, []);
+  return <StoreContext.Provider value={ref.current}>{children}</StoreContext.Provider>;
+}
+
+function useStore() {
+  const s = useContext(StoreContext);
+  if (!s) throw new Error("LoyaltyProvider missing");
+  return s;
+}
+
+export function useLoyalty() {
+  const store = useStore();
+  const state = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return useMemo(() => ({ state, actions: store.actions }), [state, store]);
+}
+
+export function useActiveCustomer() {
+  const { state } = useLoyalty();
+  return (state.customers.find((c) => c.id === state.activeCustomerId) ?? state.customers[0])!;
+}
