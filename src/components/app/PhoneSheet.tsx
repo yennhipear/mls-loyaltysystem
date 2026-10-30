@@ -49,11 +49,12 @@ export function FauxQr({ value, className }: { value: string; className?: string
   }
   const finder = (x: number, y: number) => {
     const inBox = (ox: number, oy: number) => x >= ox && x < ox + 7 && y >= oy && y < oy + 7;
-    for (const [ox, oy] of [
+    const origins: [number, number][] = [
       [0, 0],
       [size - 7, 0],
       [0, size - 7],
-    ]) {
+    ];
+    for (const [ox, oy] of origins) {
       if (inBox(ox, oy)) {
         const dx = x - ox;
         const dy = y - oy;

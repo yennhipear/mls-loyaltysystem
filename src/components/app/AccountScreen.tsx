@@ -17,7 +17,7 @@ export function AccountScreen() {
     <div className="space-y-4 p-4">
       <div className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-soft">
         <div className="grid size-12 place-items-center rounded-full bg-brand font-display text-lg font-bold text-primary-foreground">
-          {customer.name.trim().slice(-1) && customer.name.split(" ").at(-1)?.[0]}
+          {customer.name.split(" ").at(-1)?.[0]}
         </div>
         <div className="flex-1">
           <p className="font-semibold">{customer.name}</p>
