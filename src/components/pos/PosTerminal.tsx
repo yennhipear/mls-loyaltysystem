@@ -152,7 +152,7 @@ export function PosTerminal() {
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-3xl bg-pos text-pos-foreground shadow-elevated">
+    <div className="@container flex h-full flex-col overflow-hidden rounded-3xl bg-pos text-pos-foreground shadow-elevated">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-pos-border px-5 py-3">
         <div className="flex items-center gap-3">
@@ -187,11 +187,11 @@ export function PosTerminal() {
         ))}
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 lg:grid-cols-[1fr_320px]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 @3xl:grid-cols-[1fr_320px]">
         {/* Products */}
         <div className="min-h-0 overflow-y-auto scrollbar-none">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">Sản phẩm</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2 @lg:grid-cols-3">
             {PRODUCTS.map((p) => (
               <button
                 key={p.id}
