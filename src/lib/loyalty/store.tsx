@@ -108,6 +108,7 @@ export function LoyaltyProvider({ children }: { children: ReactNode }) {
   if (!ref.current) ref.current = createStore();
   useEffect(() => {
     ref.current!.hydrate();
+    return ref.current!.connect();
   }, []);
   return <StoreContext.Provider value={ref.current}>{children}</StoreContext.Provider>;
 }
