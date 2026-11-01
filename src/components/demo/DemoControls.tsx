@@ -9,109 +9,138 @@ import { formatPoints, formatTime } from "@/lib/format";
 import { useLoyalty } from "@/lib/loyalty/store";
 import { cn } from "@/lib/utils";
 
-export function DemoControls() {
+export function CustomerPicker({ label = "Khách hàng đang mở app" }: { label?: string }) {
+  const { state, actions } = useLoyalty();
+  return (
+  <div>
+    <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+    <div className="space-y-1.5">
+      {state.customers.map((c) => (
+        <button
+          key={c.id}
+          onClick={() => actions.setActiveCustomer(c.id)}
+          className={cn(
+            "flex w-full items-center gap-2 rounded-xl border p-2 text-left transition",
+            c.id === state.activeCustomerId ? "border-primary bg-secondary" : "border-border hover:border-primary/50",
+          )}
+        >
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{c.name}</p>
+            <p className="text-[11px] text-muted-foreground">{c.phone}</p>
+          </div>
+          <div className="text-right">
+            <TierBadge tier={c.tier} className="text-[9px]" />
+            <p className="text-[11px] tabular text-muted-foreground">{formatPoints(c.balance)} đ.</p>
+          </div>
+        </button>
+      ))}
+    </div>
+  </div>
+  );
+}
+
+export function ProgramSettings() {
   const { state, actions } = useLoyalty();
   const s = state.settings;
+  return (
+  <div className="space-y-3">
+    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Cấu hình chương trình</p>
+    <div className="flex items-center justify-between gap-2">
+      <label className="text-sm">Tỷ lệ quy đổi</label>
+      <Select
+        value={String(s.earnRate)}
+        onValueChange={(v) => actions.updateSettings({ earnRate: Number(v) }, "FR-02", `Đổi tỷ lệ quy đổi: ${Number(v).toLocaleString("vi-VN")}đ = 1 điểm (áp dụng cho giao dịch mới)`)}
+      >
+        <SelectTrigger className="h-8 w-36 text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {[5000, 10000, 20000].map((r) => (
+            <SelectItem key={r} value={String(r)}>
+              {r.toLocaleString("vi-VN")}đ = 1 điểm
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+    <ToggleRow
+      icon={<Sparkles className="size-4 text-accent-foreground" />}
+      label="Chương trình VIP x2 điểm"
+      hint="BR-02 · FR-07"
+      checked={s.vipPromoActive}
+      onChange={(v) => actions.updateSettings({ vipPromoActive: v }, "UC-05", v ? "Bật chương trình VIP x2 điểm" : "Tắt chương trình VIP x2 điểm")}
+    />
+  </div>
+  );
+}
 
+export function ExceptionControls() {
+  const { state, actions } = useLoyalty();
+  const s = state.settings;
+  return (
+  <div className="space-y-3">
+    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Mô phỏng ngoại lệ</p>
+    <ToggleRow
+      icon={<CloudOff className="size-4 text-destructive" />}
+      label="Loyalty mất kết nối"
+      hint="UC-01 EF-01"
+      checked={s.loyaltyOffline}
+      onChange={(v) => actions.updateSettings({ loyaltyOffline: v }, "UC-01 EF-01", v ? "Mô phỏng Hệ thống Loyalty không phản hồi" : "Loyalty trực tuyến")}
+    />
+    {(state.queue.length > 0 || s.loyaltyOffline) && (
+      <div className="flex items-center justify-between rounded-xl bg-warning/15 p-2.5">
+        <span className="text-xs text-warning-foreground">Hàng đợi: {state.queue.length} giao dịch</span>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            const n = actions.syncQueue();
+            toast.success(`Đã đồng bộ bù ${n} giao dịch`);
+          }}
+        >
+          <RefreshCcw /> Khôi phục & đồng bộ
+        </Button>
+      </div>
+    )}
+    <ToggleRow
+      icon={<PackageX className="size-4 text-destructive" />}
+      label="Lần đổi tới: voucher vừa hết"
+      hint="UC-02 EF-01"
+      checked={s.simulateOutOfStock}
+      onChange={(v) => actions.updateSettings({ simulateOutOfStock: v })}
+    />
+    <ToggleRow
+      icon={<ServerCrash className="size-4 text-destructive" />}
+      label="Lần đổi tới: lỗi hệ thống"
+      hint="UC-02 EF-02"
+      checked={s.simulateSystemError}
+      onChange={(v) => actions.updateSettings({ simulateSystemError: v })}
+    />
+  </div>
+  );
+}
+
+export function ResetDemoButton() {
+  const { actions } = useLoyalty();
+  return (
+  <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => actions.reset()}>
+    <RotateCcw /> Khôi phục dữ liệu mẫu
+  </Button>
+  );
+}
+
+/** Compact control panel used on the combined demo page (/) */
+export function DemoControls() {
   return (
     <div className="space-y-4 rounded-3xl border border-border bg-card p-4 shadow-soft">
-      <div>
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Khách hàng đang mở app</p>
-        <div className="space-y-1.5">
-          {state.customers.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => actions.setActiveCustomer(c.id)}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-xl border p-2 text-left transition",
-                c.id === state.activeCustomerId ? "border-primary bg-secondary" : "border-border hover:border-primary/50",
-              )}
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{c.name}</p>
-                <p className="text-[11px] text-muted-foreground">{c.phone}</p>
-              </div>
-              <div className="text-right">
-                <TierBadge tier={c.tier} className="text-[9px]" />
-                <p className="text-[11px] tabular text-muted-foreground">{formatPoints(c.balance)} đ.</p>
-              </div>
-            </button>
-          ))}
-        </div>
+      <CustomerPicker />
+      <div className="border-t border-border pt-4">
+        <ProgramSettings />
       </div>
-
-      <div className="space-y-3 border-t border-border pt-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Cấu hình (Admin)</p>
-        <div className="flex items-center justify-between gap-2">
-          <label className="text-sm">Tỷ lệ quy đổi</label>
-          <Select
-            value={String(s.earnRate)}
-            onValueChange={(v) => actions.updateSettings({ earnRate: Number(v) }, "FR-02", `Đổi tỷ lệ quy đổi: ${Number(v).toLocaleString("vi-VN")}đ = 1 điểm (áp dụng cho giao dịch mới)`)}
-          >
-            <SelectTrigger className="h-8 w-36 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[5000, 10000, 20000].map((r) => (
-                <SelectItem key={r} value={String(r)}>
-                  {r.toLocaleString("vi-VN")}đ = 1 điểm
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <ToggleRow
-          icon={<Sparkles className="size-4 text-accent-foreground" />}
-          label="Chương trình VIP x2 điểm"
-          hint="BR-02 · FR-07"
-          checked={s.vipPromoActive}
-          onChange={(v) => actions.updateSettings({ vipPromoActive: v }, "UC-05", v ? "Bật chương trình VIP x2 điểm" : "Tắt chương trình VIP x2 điểm")}
-        />
+      <div className="border-t border-border pt-4">
+        <ExceptionControls />
       </div>
-
-      <div className="space-y-3 border-t border-border pt-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Mô phỏng ngoại lệ</p>
-        <ToggleRow
-          icon={<CloudOff className="size-4 text-destructive" />}
-          label="Loyalty mất kết nối"
-          hint="UC-01 EF-01"
-          checked={s.loyaltyOffline}
-          onChange={(v) => actions.updateSettings({ loyaltyOffline: v }, "UC-01 EF-01", v ? "Mô phỏng Hệ thống Loyalty không phản hồi" : "Loyalty trực tuyến")}
-        />
-        {(state.queue.length > 0 || s.loyaltyOffline) && (
-          <div className="flex items-center justify-between rounded-xl bg-warning/15 p-2.5">
-            <span className="text-xs text-warning-foreground">Hàng đợi: {state.queue.length} giao dịch</span>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                const n = actions.syncQueue();
-                toast.success(`Đã đồng bộ bù ${n} giao dịch`);
-              }}
-            >
-              <RefreshCcw /> Khôi phục & đồng bộ
-            </Button>
-          </div>
-        )}
-        <ToggleRow
-          icon={<PackageX className="size-4 text-destructive" />}
-          label="Lần đổi tới: voucher vừa hết"
-          hint="UC-02 EF-01"
-          checked={s.simulateOutOfStock}
-          onChange={(v) => actions.updateSettings({ simulateOutOfStock: v })}
-        />
-        <ToggleRow
-          icon={<ServerCrash className="size-4 text-destructive" />}
-          label="Lần đổi tới: lỗi hệ thống"
-          hint="UC-02 EF-02"
-          checked={s.simulateSystemError}
-          onChange={(v) => actions.updateSettings({ simulateSystemError: v })}
-        />
-      </div>
-
-      <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => actions.reset()}>
-        <RotateCcw /> Khôi phục dữ liệu mẫu
-      </Button>
+      <ResetDemoButton />
     </div>
   );
 }
