@@ -4,11 +4,12 @@ import * as engine from "./engine";
 import { createSeedState } from "./seed";
 import type { LoyaltyState, Settings } from "./types";
 
-const STORAGE_KEY = "mls-loyalty-prototype-v1";
+export const STORAGE_KEY = "mls-loyalty-prototype-v1";
 
-function createStore() {
+export function createStore() {
   let state: LoyaltyState = createSeedState();
   const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach((l) => l());
   const set = (next: LoyaltyState) => {
     state = next;
     try {
@@ -16,7 +17,7 @@ function createStore() {
     } catch {
       /* ignore */
     }
-    listeners.forEach((l) => l());
+    notify();
   };
   const get = () => state;
 
@@ -31,11 +32,25 @@ function createStore() {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           state = JSON.parse(raw) as LoyaltyState;
-          listeners.forEach((l) => l());
+          notify();
         }
       } catch {
         /* ignore */
       }
+    },
+    /** Cross-tab sync: /app, /pos and /admin opened in separate tabs share one demo state. */
+    connect() {
+      const onStorage = (e: StorageEvent) => {
+        if (e.key !== STORAGE_KEY) return;
+        try {
+          state = e.newValue ? (JSON.parse(e.newValue) as LoyaltyState) : createSeedState();
+          notify();
+        } catch {
+          /* ignore */
+        }
+      };
+      window.addEventListener("storage", onStorage);
+      return () => window.removeEventListener("storage", onStorage);
     },
     actions: {
       reset() {
@@ -93,6 +108,7 @@ export function LoyaltyProvider({ children }: { children: ReactNode }) {
   if (!ref.current) ref.current = createStore();
   useEffect(() => {
     ref.current!.hydrate();
+    return ref.current!.connect();
   }, []);
   return <StoreContext.Provider value={ref.current}>{children}</StoreContext.Provider>;
 }

@@ -33,6 +33,8 @@ export function CustomerApp() {
   const [banner, setBanner] = useState<AppNotification | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const seen = useRef<Set<string> | null>(null);
+  // Only notifications created after this app was opened pop up as a banner (avoids replaying history after hydrate/sync)
+  const openedAt = useRef(new Date().toISOString());
 
   const mine = state.notifications.filter((n) => n.customerId === customer.id);
   const unread = mine.filter((n) => !n.read).length;
@@ -45,7 +47,7 @@ export function CustomerApp() {
     }
     const fresh = state.notifications.filter((n) => !seen.current!.has(n.id));
     fresh.forEach((n) => seen.current!.add(n.id));
-    const forMe = fresh.find((n) => n.customerId === customer.id);
+    const forMe = fresh.find((n) => n.customerId === customer.id && n.createdAt >= openedAt.current);
     if (forMe) setBanner(forMe);
   }, [state.notifications, customer.id]);
 
