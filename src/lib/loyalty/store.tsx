@@ -2,9 +2,10 @@ import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalS
 
 import * as engine from "./engine";
 import { createSeedState } from "./seed";
-import type { LoyaltyState, Settings } from "./types";
+import type { Customer, LoyaltyState, Settings } from "./types";
 
-export const STORAGE_KEY = "mls-loyalty-prototype-v1";
+/** Bumped for BRD v2.0 draft data model (offers + coupons) so old demo data is not reused. */
+export const STORAGE_KEY = "mls-loyalty-prototype-v2";
 
 export function createStore() {
   let state: LoyaltyState = createSeedState();
@@ -59,7 +60,7 @@ export function createStore() {
       setActiveCustomer(id: string) {
         set({ ...get(), activeCustomerId: id });
       },
-      updateSettings(patch: Partial<Settings>, ref = "UC-05", message?: string) {
+      updateSettings(patch: Partial<Settings>, ref = "DEMO", message?: string) {
         let next = { ...get(), settings: { ...get().settings, ...patch } };
         if (message) next = engine.appendLog(next, ref, message, "info");
         set(next);
@@ -67,11 +68,13 @@ export function createStore() {
       logEvent(ref: string, message: string, level: "info" | "success" | "warn" | "error" = "info") {
         set(engine.appendLog(get(), ref, message, level));
       },
-      register(phone: string, name: string) {
-        const res = engine.registerMember(get(), phone, name);
-        if (res.ok) set(res.state);
-        else if (res.reason === "duplicate") set(engine.appendLog(get(), "BR-07", `Số ${engine.normalizePhone(phone)} đã tồn tại — từ chối đăng ký`, "warn"));
+      register(input: { phone: string; name: string; birthday?: string; channel: "pos" | "app" }) {
+        const res = engine.registerMember(get(), input);
+        set(res.state);
         return res;
+      },
+      updateBirthday(customerId: string, birthday: string) {
+        set(engine.updateBirthday(get(), customerId, birthday));
       },
       purchase(input: { customerId: string; invoiceId: string; amount: number }) {
         const { state: next, outcome } = engine.applyPurchase(get(), input);
@@ -86,8 +89,8 @@ export function createStore() {
         set(engine.appendLog(res.state, "NFR-02", `Loyalty hoạt động trở lại — đồng bộ bù ${res.synced} giao dịch`, "success"));
         return res.synced;
       },
-      redeem(customerId: string, voucherId: string) {
-        const res = engine.redeemVoucher(get(), customerId, voucherId);
+      claimOffer(customerId: string, offerId: string) {
+        const res = engine.claimOffer(get(), customerId, offerId);
         set(res.state);
         return res;
       },
@@ -125,7 +128,14 @@ export function useLoyalty() {
   return useMemo(() => ({ state, actions: store.actions }), [state, store]);
 }
 
-export function useActiveCustomer() {
+/** Signed-in customer on the demo app, or null when signed out (self sign-up). */
+export function useSignedInCustomer(): Customer | null {
+  const { state } = useLoyalty();
+  return state.customers.find((c) => c.id === state.activeCustomerId) ?? null;
+}
+
+/** For screens that only render while signed in. */
+export function useActiveCustomer(): Customer {
   const { state } = useLoyalty();
   return (state.customers.find((c) => c.id === state.activeCustomerId) ?? state.customers[0])!;
 }
