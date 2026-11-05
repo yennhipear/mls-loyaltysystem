@@ -1,3 +1,4 @@
+import { endOfDayVN } from "./engine";
 import type { LoyaltyState } from "./types";
 
 export interface Product {
@@ -60,12 +61,15 @@ export function createSeedState(now = new Date()): LoyaltyState {
       { id: "o6", kind: "voucher", name: "Kem dưỡng ẩm ban đêm", description: "Hũ 50ml — chỉ hạng Vàng trở lên.", emoji: "🌙", tiers: ["gold", "vip"], cost: 1800, giftProduct: "Kem dưỡng ẩm ban đêm 50ml", startAt: rel(-3), endAt: rel(45), stock: null, status: "active" },
       // Coupon – giảm giá (lưu miễn phí)
       { id: "o7", kind: "coupon", name: "Sinh nhật vui vẻ", description: "Quà sinh nhật từ MLS — dùng trong suốt tháng sinh của bạn.", emoji: "🎂", tiers: ["member", "silver", "gold", "vip"], discount: { type: "percent", value: 20 }, occasion: "birthday", stock: null, status: "active" },
-      { id: "o8", kind: "coupon", name: "Ngày đôi 11.11", description: "Ưu đãi ngày đôi cho mọi thành viên.", emoji: "🛍️", tiers: ["member", "silver", "gold", "vip"], discount: { type: "amount", value: 50000, minSpend: 300000 }, occasion: "other", startAt: rel(-2), endAt: rel(12), stock: 200, status: "active" },
-      { id: "o9", kind: "coupon", name: "Tri ân Kim cương", description: "Đặc quyền riêng hạng Kim cương (VIP).", emoji: "💎", tiers: ["vip"], discount: { type: "percent", value: 15, minSpend: 500000 }, occasion: "other", startAt: rel(-7), endAt: rel(23), stock: 3, status: "active" },
-      { id: "o10", kind: "coupon", name: "Bạc & Vàng cuối tuần", description: "Giảm giá cuối tuần cho hạng Bạc và Vàng.", emoji: "🌿", tiers: ["silver", "gold"], discount: { type: "amount", value: 30000, minSpend: 200000 }, occasion: "other", startAt: rel(-1), endAt: rel(6), stock: null, status: "active" },
+      { id: "o8", kind: "coupon", name: "Ngày đôi 11.11", description: "Ưu đãi ngày đôi cho mọi thành viên.", emoji: "🛍️", tiers: ["member", "silver", "gold", "vip"], discount: { type: "amount", value: 50000 }, occasion: "other", startAt: rel(-2), endAt: rel(12), stock: 200, status: "active" },
+      { id: "o9", kind: "coupon", name: "Tri ân Kim cương", description: "Đặc quyền riêng hạng Kim cương (VIP).", emoji: "💎", tiers: ["vip"], discount: { type: "percent", value: 15 }, occasion: "other", startAt: rel(-7), endAt: rel(23), stock: 3, status: "active" },
+      { id: "o10", kind: "coupon", name: "Bạc & Vàng cuối tuần", description: "Giảm giá cuối tuần cho hạng Bạc và Vàng.", emoji: "🌿", tiers: ["silver", "gold"], discount: { type: "amount", value: 30000 }, occasion: "other", startAt: rel(-1), endAt: rel(6), stock: null, status: "active" },
+      { id: "o11", kind: "coupon", name: "Chào thu", description: "Chương trình đã kết thúc — dùng để demo mã hết hạn (UC-10 EF-01).", emoji: "🍂", tiers: ["member", "silver", "gold", "vip"], discount: { type: "amount", value: 40000 }, occasion: "other", startAt: rel(-60), endAt: rel(-45), stock: null, status: "active" },
     ],
     customerOffers: [
       { id: "co1", customerId: "c1", offerId: "o1", kind: "voucher", name: "Ly giữ nhiệt MLS", description: "Ly giữ nhiệt 500ml in logo MLS. Nhận tại quầy khi xuất trình QR.", emoji: "🥤", code: "MLS-7KQ2X9PA", cost: 300, giftProduct: "Ly giữ nhiệt MLS 500ml", claimedAt: d("2026-10-15"), expiresAt: rel(40), status: "unused" },
+      { id: "co2", customerId: "c1", offerId: "o10", kind: "coupon", name: "Bạc & Vàng cuối tuần", description: "Giảm giá cuối tuần cho hạng Bạc và Vàng.", emoji: "🌿", code: "MLS-CPN30KVY", cost: 0, discount: { type: "amount", value: 30000 }, claimedAt: rel(-1), expiresAt: endOfDayVN(new Date(rel(6))).toISOString(), status: "unused" },
+      { id: "co3", customerId: "c1", offerId: "o11", kind: "coupon", name: "Chào thu", description: "Chương trình đã kết thúc — dùng để demo mã hết hạn (UC-10 EF-01).", emoji: "🍂", code: "MLS-HETHAN01", cost: 0, discount: { type: "amount", value: 40000 }, claimedAt: rel(-55), expiresAt: endOfDayVN(new Date(rel(-45))).toISOString(), status: "unused" },
     ],
     notifications: [
       { id: "n1", customerId: "c1", kind: "earn", title: "Tích điểm thành công", body: "Bạn vừa nhận +245 điểm từ hoá đơn #A1234.", createdAt: d("2026-10-18"), read: true },
