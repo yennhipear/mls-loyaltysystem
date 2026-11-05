@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Gift, Hourglass, Star, Ticket, Users } from "lucide-react";
 
-import { ExceptionControls, ProgramSettings, ResetDemoButton, SystemLog } from "@/components/demo/DemoControls";
+import { PointsTierConfig } from "@/components/admin/PointsTierConfig";
+import { ExceptionControls, ResetDemoButton, SystemLog } from "@/components/demo/DemoControls";
 import { PrototypeNav } from "@/components/demo/PrototypeNav";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { formatDate, formatPoints } from "@/lib/format";
@@ -60,6 +61,8 @@ function AdminPage() {
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-6">
+            <PointsTierConfig />
+
             <section className="rounded-3xl border border-border bg-card p-4 shadow-soft">
               <h2 className="mb-3 font-display text-lg font-bold">Thành viên</h2>
               <div className="overflow-x-auto">
@@ -143,9 +146,6 @@ function AdminPage() {
           </div>
 
           <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-            <div className="rounded-3xl border border-border bg-card p-4 shadow-soft">
-              <ProgramSettings />
-            </div>
             <div className="rounded-3xl border border-border bg-card p-4 shadow-soft">
               <ExceptionControls />
             </div>
