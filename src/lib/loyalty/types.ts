@@ -107,7 +107,7 @@ export interface CustomerOffer {
   usedInvoiceId?: string;
 }
 
-export type NotificationKind = "earn" | "redeem" | "save" | "tier" | "welcome" | "delayed";
+export type NotificationKind = "earn" | "redeem" | "save" | "tier" | "welcome" | "delayed" | "reversal";
 
 /** notifications — FR-08 */
 export interface AppNotification {
@@ -122,12 +122,66 @@ export interface AppNotification {
 
 /** sync_queue — UC-01 EF-01 retry queue */
 export interface QueuedPurchase {
+  kind?: "purchase";
   id: string;
   customerId: string;
   invoiceId: string;
   amount: number;
   discount?: number;
   createdAt: string;
+}
+
+/** sync_queue — UC-07 EF-02: point deduction waiting for Loyalty to come back */
+export interface QueuedReturn {
+  kind: "return";
+  id: string;
+  customerId: string;
+  invoiceId: string;
+  returnId: string;
+  createdAt: string;
+}
+
+export type QueuedItem = QueuedPurchase | QueuedReturn;
+
+/** invoice_lines — POS sale line; `returnedQty` grows with each accepted return */
+export interface InvoiceLine {
+  productId: string;
+  name: string;
+  price: number;
+  qty: number;
+  returnedQty: number;
+  /** A9: clearance-sale items can't be returned */
+  clearance?: boolean;
+}
+
+/** UC-07 AF-02 — opened items are only accepted when defective or wrong item */
+export type ReturnCondition = "sealed" | "defective" | "opened";
+
+/** invoice_returns — one accepted return on an invoice (UC-07) */
+export interface InvoiceReturn {
+  id: string;
+  createdAt: string;
+  lines: { productId: string; qty: number; condition: ReturnCondition }[];
+  /** Value of returned goods at invoice price (before coupon) — basis for points (AF-01) */
+  value: number;
+  /** Refunded to the customer via the original payment method (BR-14), coupon share deducted */
+  refund: number;
+  /** deducted = points taken back; queued = waiting for Loyalty (EF-02); no_points = original sale earned nothing (EF-03) */
+  pointStatus: "deducted" | "queued" | "no_points";
+  points: number;
+}
+
+/** invoices — POS sale record kept by the POS; Loyalty only sees what POS sends (BR-14) */
+export interface Invoice {
+  id: string;
+  /** Absent for walk-in guests (UC-07 EF-03) */
+  customerId?: string;
+  lines: InvoiceLine[];
+  subtotal: number;
+  discount: number;
+  paid: number;
+  createdAt: string;
+  returns: InvoiceReturn[];
 }
 
 /** Minimum points earned in 12 months for each tier above Thành viên (BR-28, FR-17) */
@@ -172,7 +226,8 @@ export interface LoyaltyState {
   offers: Offer[];
   customerOffers: CustomerOffer[];
   notifications: AppNotification[];
-  queue: QueuedPurchase[];
+  queue: QueuedItem[];
+  invoices: Invoice[];
   settings: Settings;
   log: SystemLogEntry[];
   /** Customer signed in on the demo app; "" = signed out (self sign-up screen) */
