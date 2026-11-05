@@ -4,8 +4,8 @@ import * as engine from "./engine";
 import { createSeedState } from "./seed";
 import type { Customer, LoyaltyState, Settings, TierThresholds } from "./types";
 
-/** Bumped whenever the data model/seed changes (v4: UC-08 configurable tiers) so old demo data is not reused. */
-export const STORAGE_KEY = "mls-loyalty-prototype-v4";
+/** Bumped whenever the data model/seed changes (v5: UC-07 invoices & returns) so old demo data is not reused. */
+export const STORAGE_KEY = "mls-loyalty-prototype-v5";
 
 export function createStore() {
   let state: LoyaltyState = createSeedState();

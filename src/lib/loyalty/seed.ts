@@ -7,6 +7,8 @@ export interface Product {
   price: number;
   emoji: string;
   category: string;
+  /** A9: clearance-sale items can't be returned */
+  clearance?: boolean;
 }
 
 /** Cosmetics & health retail catalogue (assumption A8). */
@@ -19,7 +21,13 @@ export const PRODUCTS: Product[] = [
   { id: "p6", name: "Nước tẩy trang 400ml", price: 215000, emoji: "💧", category: "Làm sạch" },
   { id: "p7", name: "Vitamin tổng hợp", price: 299000, emoji: "💊", category: "Sức khoẻ" },
   { id: "p8", name: "Kem dưỡng ẩm ban đêm", price: 410000, emoji: "🌙", category: "Dưỡng da" },
+  { id: "p9", name: "Bông tẩy trang 120 miếng", price: 39000, emoji: "☁️", category: "Xả kho", clearance: true },
 ];
+
+const line = (id: string, qty: number, returnedQty = 0) => {
+  const p = PRODUCTS.find((x) => x.id === id)!;
+  return { productId: p.id, name: p.name, price: p.price, qty, returnedQty, ...(p.clearance ? { clearance: true } : {}) };
+};
 
 const d = (s: string) => new Date(`${s}T10:00:00+07:00`).toISOString();
 const DAY = 86400000;
@@ -36,20 +44,23 @@ export function createSeedState(now = new Date()): LoyaltyState {
     customers: [
       { id: "c1", memberCode: "MLS000123", phone: "0901234567", name: "Nguyễn Thảo Vy", birthday: `1996-${vnMonth}-12`, tier: "gold", balance: 1450, earned12m: 1450, joinedAt: d("2025-11-02"), channel: "seed" },
       { id: "c2", memberCode: "MLS000087", phone: "0912345678", name: "Trần Minh Khoa", birthday: "1990-03-08", tier: "vip", balance: 3200, earned12m: 3900, joinedAt: d("2024-06-15"), channel: "seed" },
-      { id: "c3", memberCode: "MLS000342", phone: "0987654321", name: "Lê Hoàng Nam", tier: "member", balance: 120, earned12m: 120, joinedAt: d("2026-08-20"), channel: "seed" },
+      { id: "c3", memberCode: "MLS000342", phone: "0987654321", name: "Lê Hoàng Nam", tier: "member", balance: 120, earned12m: 164, joinedAt: d("2026-08-20"), channel: "seed" },
       { id: "c4", memberCode: "MLS000256", phone: "0938765432", name: "Phạm Thu Hà", birthday: "1999-07-21", tier: "silver", balance: -35, earned12m: 315, joinedAt: d("2026-02-14"), channel: "seed" },
     ],
     transactions: [
+      // Recent sales (within the 7-day return window, A9) — used to demo UC-07
+      { id: "t11", customerId: "c1", type: "earn", points: 105, title: "Mua hàng - Hoá đơn #A1388", invoiceId: "A1388", amount: 1051000, rate: 10000, discount: 30000, createdAt: rel(-1) },
+      { id: "t12", customerId: "c3", type: "earn", points: 130, title: "Mua hàng - Hoá đơn #A1395", invoiceId: "A1395", amount: 1309000, rate: 10000, createdAt: rel(-3) },
       { id: "t1", customerId: "c1", type: "earn", points: 245, title: "Mua hàng - Hoá đơn #A1234", invoiceId: "A1234", amount: 2450000, rate: 10000, createdAt: d("2026-10-18") },
       { id: "t2", customerId: "c1", type: "redeem", points: -300, title: "Đổi voucher - Ly giữ nhiệt MLS", createdAt: d("2026-10-15") },
       { id: "t3", customerId: "c1", type: "earn", points: 120, title: "Mua hàng - Hoá đơn #A1198", invoiceId: "A1198", amount: 1200000, rate: 10000, createdAt: d("2026-10-10") },
       { id: "t4", customerId: "c1", type: "earn", points: 48, title: "Mua hàng - Hoá đơn #A1150", invoiceId: "A1150", amount: 489000, rate: 10000, createdAt: d("2026-09-28") },
-      { id: "t5", customerId: "c2", type: "earn", points: 96, title: "Mua hàng - Hoá đơn #A1301", invoiceId: "A1301", amount: 960000, rate: 10000, createdAt: d("2026-10-05") },
+      { id: "t5", customerId: "c2", type: "earn", points: 89, title: "Mua hàng - Hoá đơn #A1301", invoiceId: "A1301", amount: 899000, rate: 10000, createdAt: d("2026-10-05") },
       { id: "t6", customerId: "c2", type: "redeem", points: -700, title: "Đổi voucher - Bộ dưỡng da mini", createdAt: d("2026-09-21") },
-      { id: "t7", customerId: "c3", type: "earn", points: 32, title: "Mua hàng - Hoá đơn #A1288", invoiceId: "A1288", amount: 325000, rate: 10000, createdAt: d("2026-09-30") },
+      { id: "t7", customerId: "c3", type: "earn", points: 34, title: "Mua hàng - Hoá đơn #A1288", invoiceId: "A1288", amount: 345000, rate: 10000, createdAt: d("2026-09-30") },
       { id: "t8", customerId: "c4", type: "earn", points: 85, title: "Mua hàng - Hoá đơn #A1310", invoiceId: "A1310", amount: 850000, rate: 10000, createdAt: d("2026-10-08") },
       { id: "t9", customerId: "c4", type: "redeem", points: -300, title: "Đổi voucher - Ly giữ nhiệt MLS", createdAt: d("2026-10-09") },
-      { id: "t10", customerId: "c4", type: "reversal", points: -85, title: "Trả hàng - Hoá đơn #A1310", invoiceId: "A1310", createdAt: d("2026-10-12") },
+      { id: "t10", customerId: "c4", type: "reversal", points: -85, title: "Trả hàng - Hoá đơn #A1310", invoiceId: "A1310", amount: 850000, rate: 10000, createdAt: d("2026-10-12") },
     ],
     offers: [
       // Voucher – quà tặng (đổi bằng điểm)
@@ -75,6 +86,19 @@ export function createSeedState(now = new Date()): LoyaltyState {
       { id: "n1", customerId: "c1", kind: "earn", title: "Tích điểm thành công", body: "Bạn vừa nhận +245 điểm từ hoá đơn #A1234.", createdAt: d("2026-10-18"), read: true },
     ],
     queue: [],
+    invoices: [
+      { id: "A1395", customerId: "c3", lines: [line("p8", 2), line("p3", 1)], subtotal: 1309000, discount: 0, paid: 1309000, createdAt: rel(-3), returns: [] },
+      // Walk-in guest, no member code → returning it deducts nothing (UC-07 EF-03)
+      { id: "A1391", lines: [line("p1", 1), line("p5", 1)], subtotal: 290000, discount: 0, paid: 290000, createdAt: rel(-2), returns: [] },
+      { id: "A1388", customerId: "c1", lines: [line("p3", 1), line("p2", 1), line("p4", 2), line("p9", 1)], subtotal: 1051000, discount: 30000, paid: 1021000, createdAt: rel(-1), returns: [] },
+      { id: "A1310", customerId: "c4", lines: [line("p1", 1, 1), line("p2", 1, 1), line("p5", 1, 1), line("p6", 1, 1)], subtotal: 850000, discount: 0, paid: 850000, createdAt: d("2026-10-08"),
+        returns: [{ id: "r1", createdAt: d("2026-10-12"), lines: [{ productId: "p1", qty: 1, condition: "sealed" }, { productId: "p2", qty: 1, condition: "sealed" }, { productId: "p5", qty: 1, condition: "sealed" }, { productId: "p6", qty: 1, condition: "sealed" }], value: 850000, refund: 850000, pointStatus: "deducted", points: 85 }] },
+      { id: "A1301", customerId: "c2", lines: [line("p3", 1), line("p8", 1)], subtotal: 899000, discount: 0, paid: 899000, createdAt: d("2026-10-05"), returns: [] },
+      { id: "A1288", customerId: "c3", lines: [line("p2", 1)], subtotal: 345000, discount: 0, paid: 345000, createdAt: d("2026-09-30"), returns: [] },
+      { id: "A1234", customerId: "c1", lines: [line("p2", 1), line("p3", 1), line("p4", 2), line("p6", 2), line("p7", 2), line("p8", 1)], subtotal: 2450000, discount: 0, paid: 2450000, createdAt: d("2026-10-18"), returns: [] },
+      { id: "A1198", customerId: "c1", lines: [line("p1", 1), line("p6", 1), line("p8", 2)], subtotal: 1200000, discount: 0, paid: 1200000, createdAt: d("2026-10-10"), returns: [] },
+      { id: "A1150", customerId: "c1", lines: [line("p3", 1)], subtotal: 489000, discount: 0, paid: 489000, createdAt: d("2026-09-28"), returns: [] },
+    ],
     settings: {
       earnRate: 10000,
       tierThresholds: { silver: 200, gold: 600, vip: 2000 },
