@@ -1,20 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Gift, Hourglass, Star, Users } from "lucide-react";
+import { Gift, Hourglass, Star, Ticket, Users } from "lucide-react";
 
 import { ExceptionControls, ProgramSettings, ResetDemoButton, SystemLog } from "@/components/demo/DemoControls";
 import { PrototypeNav } from "@/components/demo/PrototypeNav";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { formatDate, formatPoints } from "@/lib/format";
+import { formatDiscount, tierLabel } from "@/lib/loyalty/engine";
 import { useLoyalty } from "@/lib/loyalty/store";
+import type { Offer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({
     meta: [
       { title: "Quản trị — MLS Loyalty" },
-      { name: "description", content: "Trang quản trị MLS Loyalty: cấu hình tỷ lệ tích điểm, chương trình VIP, kho voucher, danh sách thành viên và nhật ký." },
+      { name: "description", content: "Trang quản trị MLS Loyalty: tỷ lệ tích điểm, ngưỡng hạng, voucher quà tặng, coupon giảm giá, thành viên và nhật ký." },
       { property: "og:title", content: "Quản trị — MLS Loyalty" },
-      { property: "og:description", content: "Cấu hình chương trình, theo dõi thành viên, kho voucher và nhật ký hệ thống Loyalty MLS." },
+      { property: "og:description", content: "Theo dõi thành viên, kho voucher/coupon theo hạng áp dụng và nhật ký hệ thống Loyalty MLS." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -22,13 +24,18 @@ export const Route = createFileRoute("/admin")({
   component: AdminPage,
 });
 
+const CHANNEL: Record<string, string> = { pos: "Tại quầy", app: "Tự đăng ký app", seed: "Có sẵn" };
+
 function AdminPage() {
   const { state } = useLoyalty();
   const totalBalance = state.customers.reduce((s, c) => s + c.balance, 0);
+  const vouchersOut = state.customerOffers.filter((o) => o.kind === "voucher").length;
+  const couponsOut = state.customerOffers.filter((o) => o.kind === "coupon").length;
   const stats = [
     { icon: Users, label: "Thành viên", value: state.customers.length.toLocaleString("vi-VN") },
     { icon: Star, label: "Điểm đang lưu hành", value: formatPoints(totalBalance) },
-    { icon: Gift, label: "Voucher đã đổi", value: state.customerVouchers.length.toLocaleString("vi-VN") },
+    { icon: Gift, label: "Voucher đã đổi", value: vouchersOut.toLocaleString("vi-VN") },
+    { icon: Ticket, label: "Coupon đã lưu", value: couponsOut.toLocaleString("vi-VN") },
     { icon: Hourglass, label: "Hoá đơn chờ đồng bộ", value: state.queue.length.toLocaleString("vi-VN") },
   ];
 
@@ -41,7 +48,7 @@ function AdminPage() {
           <h1 className="font-display text-3xl font-extrabold">Quản trị chương trình</h1>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
           {stats.map((s) => (
             <div key={s.label} className="rounded-2xl border border-border bg-card p-4 shadow-soft">
               <s.icon className="size-4 text-primary" />
@@ -56,7 +63,7 @@ function AdminPage() {
             <section className="rounded-3xl border border-border bg-card p-4 shadow-soft">
               <h2 className="mb-3 font-display text-lg font-bold">Thành viên</h2>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-sm">
+                <table className="w-full min-w-[720px] text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr className="border-b border-border">
                       <th className="py-2 font-medium">Khách hàng</th>
@@ -64,7 +71,8 @@ function AdminPage() {
                       <th className="py-2 font-medium">Hạng</th>
                       <th className="py-2 text-right font-medium">Điểm khả dụng</th>
                       <th className="py-2 text-right font-medium">Tích 12 tháng</th>
-                      <th className="py-2 text-right font-medium">Tham gia</th>
+                      <th className="py-2 text-right font-medium">Ngày sinh</th>
+                      <th className="py-2 text-right font-medium">Kênh · Tham gia</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -78,9 +86,12 @@ function AdminPage() {
                         <td className="py-2.5">
                           <TierBadge tier={c.tier} className="text-[9px]" />
                         </td>
-                        <td className="py-2.5 text-right font-semibold tabular">{formatPoints(c.balance)}</td>
+                        <td className={cn("py-2.5 text-right font-semibold tabular", c.balance < 0 && "text-destructive")}>{formatPoints(c.balance)}</td>
                         <td className="py-2.5 text-right tabular text-muted-foreground">{formatPoints(c.earned12m)}</td>
-                        <td className="py-2.5 text-right text-xs text-muted-foreground">{formatDate(c.joinedAt)}</td>
+                        <td className="py-2.5 text-right text-xs text-muted-foreground">{c.birthday ? formatDate(`${c.birthday}T12:00:00+07:00`) : "—"}</td>
+                        <td className="py-2.5 text-right text-xs text-muted-foreground">
+                          {CHANNEL[c.channel ?? "seed"]} · {formatDate(c.joinedAt)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -89,30 +100,43 @@ function AdminPage() {
             </section>
 
             <section className="rounded-3xl border border-border bg-card p-4 shadow-soft">
-              <h2 className="mb-3 font-display text-lg font-bold">Kho voucher & quà tặng</h2>
-              <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                {state.vouchers.map((v) => (
-                  <li key={v.id} className="flex items-center gap-3 rounded-2xl border border-border p-3">
-                    <span className="text-2xl" aria-hidden>
-                      {v.emoji}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">{v.name}</p>
-                      <p className="text-xs tabular text-muted-foreground">
-                        {formatPoints(v.cost)} điểm{v.vipOnly ? " · Chỉ VIP" : ""}
-                      </p>
-                    </div>
-                    <span
-                      className={cn(
-                        "rounded-full px-2 py-0.5 text-[11px] font-semibold tabular",
-                        v.stock === 0 ? "bg-destructive/15 text-destructive" : v.stock <= 6 ? "bg-warning/20 text-warning-foreground" : "bg-secondary text-secondary-foreground",
-                      )}
-                    >
-                      {v.stock === 0 ? "Hết" : `Còn ${v.stock}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <h2 className="mb-3 font-display text-lg font-bold">Ưu đãi đang cấu hình</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-sm">
+                  <thead className="text-left text-xs text-muted-foreground">
+                    <tr className="border-b border-border">
+                      <th className="py-2 font-medium">Ưu đãi</th>
+                      <th className="py-2 font-medium">Loại</th>
+                      <th className="py-2 font-medium">Giá trị</th>
+                      <th className="py-2 font-medium">Hạng áp dụng</th>
+                      <th className="py-2 font-medium">Thời gian</th>
+                      <th className="py-2 text-right font-medium">Số lượng</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {state.offers.map((o) => (
+                      <tr key={o.id}>
+                        <td className="py-2.5">
+                          <span className="mr-2" aria-hidden>
+                            {o.emoji}
+                          </span>
+                          <span className="font-medium">{o.name}</span>
+                          {o.status === "stopped" && <span className="ml-2 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">Đã dừng</span>}
+                        </td>
+                        <td className="py-2.5 text-xs">{o.kind === "voucher" ? "Voucher quà tặng" : o.occasion === "birthday" ? "Coupon sinh nhật" : "Coupon giảm giá"}</td>
+                        <td className="py-2.5 text-xs tabular">{o.kind === "voucher" ? `${formatPoints(o.cost ?? 0)} điểm` : o.discount && formatDiscount(o.discount)}</td>
+                        <td className="py-2.5 text-xs text-muted-foreground">{o.tiers.length === 4 ? "Tất cả hạng" : o.tiers.map(tierLabel).join(", ")}</td>
+                        <td className="py-2.5 text-xs text-muted-foreground">
+                          {o.occasion === "birthday" ? "Tháng sinh của khách" : o.startAt && o.endAt ? `${formatDate(o.startAt)} – ${formatDate(o.endAt)}` : "—"}
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <StockChip offer={o} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </section>
 
             <SystemLog />
@@ -130,5 +154,19 @@ function AdminPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+function StockChip({ offer }: { offer: Offer }) {
+  const s = offer.stock;
+  return (
+    <span
+      className={cn(
+        "whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold tabular",
+        s === null ? "bg-muted text-muted-foreground" : s === 0 ? "bg-destructive/15 text-destructive" : s <= 6 ? "bg-warning/20 text-warning-foreground" : "bg-secondary text-secondary-foreground",
+      )}
+    >
+      {s === null ? "Áp dụng toàn bộ" : s === 0 ? "Hết lượt" : `Còn ${s}`}
+    </span>
   );
 }

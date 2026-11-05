@@ -9,6 +9,8 @@ export const STORAGE_KEY = "mls-loyalty-prototype-v2";
 
 export function createStore() {
   let state: LoyaltyState = createSeedState();
+  /** What SSR rendered; components hydrating after localStorage was loaded must hydrate from this, then update. */
+  const initial = state;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
   const set = (next: LoyaltyState) => {
@@ -24,6 +26,7 @@ export function createStore() {
 
   return {
     get,
+    getServerSnapshot: () => initial,
     subscribe(l: () => void) {
       listeners.add(l);
       return () => listeners.delete(l);
@@ -124,7 +127,7 @@ function useStore() {
 
 export function useLoyalty() {
   const store = useStore();
-  const state = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const state = useSyncExternalStore(store.subscribe, store.get, store.getServerSnapshot);
   return useMemo(() => ({ state, actions: store.actions }), [state, store]);
 }
 

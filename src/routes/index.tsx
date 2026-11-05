@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Gift, Store } from "lucide-react";
+import { Gift, Store, UserPlus } from "lucide-react";
 
 import { CustomerApp } from "@/components/app/CustomerApp";
 import { DemoControls, SystemLog } from "@/components/demo/DemoControls";
@@ -9,13 +9,13 @@ import { PrototypeNav } from "@/components/demo/PrototypeNav";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "MLS Loyalty — Prototype tích điểm & đổi voucher" },
+      { title: "MLS Loyalty — Prototype tích điểm, ưu đãi & đăng ký" },
       {
         name: "description",
         content:
-          "Prototype click được cho luồng tích điểm tại quầy (UC-01) và đổi điểm lấy voucher (UC-02) của hệ thống Loyalty MLS.",
+          "Prototype click được cho tích điểm tại quầy (UC-01), nhận ưu đãi voucher/coupon (UC-02) và đăng ký thành viên (UC-03) của MLS Loyalty.",
       },
-      { property: "og:title", content: "MLS Loyalty — Prototype tích điểm & đổi voucher" },
+      { property: "og:title", content: "MLS Loyalty — Prototype tích điểm, ưu đãi & đăng ký" },
       {
         property: "og:description",
         content:
@@ -31,23 +31,21 @@ export const Route = createFileRoute("/")({
 const FLOWS = [
   {
     icon: Store,
-    title: "Luồng 1 · Tích điểm khi mua hàng",
+    title: "1 · Tích điểm khi mua hàng",
     ref: "UC-01",
-    steps: [
-      "Tra cứu SĐT hoặc “Quét QR trên app”",
-      "Chạm sản phẩm để thêm vào hoá đơn",
-      "Hoàn tất thanh toán → điểm vào app",
-    ],
+    steps: ["POS: “Quét QR trên app” hoặc tra SĐT/tên", "Chạm sản phẩm để thêm vào hoá đơn", "Hoàn tất thanh toán → điểm vào app"],
   },
   {
     icon: Gift,
-    title: "Luồng 2 · Đổi điểm lấy voucher",
+    title: "2 · Nhận ưu đãi",
     ref: "UC-02",
-    steps: [
-      "Trên app: “Đổi điểm ngay”",
-      "Chọn voucher → xem xác nhận",
-      "Xác nhận → nhận mã voucher",
-    ],
+    steps: ["App: mục “Ưu đãi”, lọc theo loại", "Voucher: Đổi → Xác nhận (trừ điểm)", "Coupon: Lưu miễn phí → Ưu đãi của tôi"],
+  },
+  {
+    icon: UserPlus,
+    title: "3 · Đăng ký thành viên",
+    ref: "UC-03",
+    steps: ["POS: “Đăng ký thành viên mới”", "Hoặc app: chọn “Khách mới” → OTP", "Nhận mã thành viên, hạng Thành viên"],
   },
 ];
 
@@ -61,10 +59,10 @@ function Index() {
             Prototype · BRD v2.0
           </p>
           <h1 className="font-display text-3xl font-extrabold md:text-4xl">
-            MLS Loyalty <span className="text-primary-glow">— tích điểm & đổi quà</span>
+            MLS Loyalty <span className="text-primary-glow">— tích điểm & ưu đãi</span>
           </h1>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 sm:grid-cols-3">
           {FLOWS.map((f) => (
             <div
               key={f.ref}
