@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalS
 
 import * as engine from "./engine";
 import { createSeedState } from "./seed";
-import type { Customer, LoyaltyState, Settings } from "./types";
+import type { Customer, LoyaltyState, Settings, TierThresholds } from "./types";
 
 /** Bumped whenever the data model/seed changes (v4: UC-08 configurable tiers) so old demo data is not reused. */
 export const STORAGE_KEY = "mls-loyalty-prototype-v4";
@@ -79,13 +79,30 @@ export function createStore() {
       updateBirthday(customerId: string, birthday: string) {
         set(engine.updateBirthday(get(), customerId, birthday));
       },
-      purchase(input: { customerId: string; invoiceId: string; amount: number }) {
+      /** `amount` = invoice total before coupon; `discount` is recorded for reference only */
+      purchase(input: { customerId: string; invoiceId: string; amount: number; discount?: number }) {
         const { state: next, outcome } = engine.applyPurchase(get(), input);
         set(next);
         return outcome;
       },
-      queuePurchase(input: { customerId: string; invoiceId: string; amount: number }) {
+      queuePurchase(input: { customerId: string; invoiceId: string; amount: number; discount?: number }) {
         set(engine.queuePurchase(get(), input));
+      },
+      /** UC-08 */
+      saveEarnRate(input: { rate: number; baseVersion: number; actor: string }) {
+        const res = engine.saveEarnRate(get(), input);
+        set(res.state);
+        return res;
+      },
+      saveTierThresholds(input: { thresholds: TierThresholds; baseVersion: number; actor: string }) {
+        const res = engine.saveTierThresholds(get(), input);
+        set(res.state);
+        return res;
+      },
+      runTierReview() {
+        const res = engine.runTierReview(get());
+        set(res.state);
+        return res.changed;
       },
       syncQueue() {
         const res = engine.syncQueue({ ...get(), settings: { ...get().settings, loyaltyOffline: false } });
