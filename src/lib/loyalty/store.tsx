@@ -4,8 +4,8 @@ import * as engine from "./engine";
 import { createSeedState } from "./seed";
 import type { Customer, LoyaltyState, Settings } from "./types";
 
-/** Bumped for BRD v2.0 draft data model (offers + coupons) so old demo data is not reused. */
-export const STORAGE_KEY = "mls-loyalty-prototype-v2";
+/** Bumped whenever the data model/seed changes (v3: UC-10 used offers) so old demo data is not reused. */
+export const STORAGE_KEY = "mls-loyalty-prototype-v3";
 
 export function createStore() {
   let state: LoyaltyState = createSeedState();
@@ -94,6 +94,12 @@ export function createStore() {
       },
       claimOffer(customerId: string, offerId: string) {
         const res = engine.claimOffer(get(), customerId, offerId);
+        set(res.state);
+        return res;
+      },
+      /** UC-10 — POS scans an offer QR for the open invoice */
+      redeemOfferAtPos(input: { code: string; invoiceId: string; appliedIds: string[] }) {
+        const res = engine.redeemOfferAtPos(get(), input);
         set(res.state);
         return res;
       },
