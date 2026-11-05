@@ -184,7 +184,7 @@ export function registerMember(
   const phone = normalizePhone(input.phone);
   const name = input.name.trim();
   const birthday = input.birthday || undefined;
-  const invalid = validateRegistration(state, { phone, name, birthday }, now);
+  const invalid = validateRegistration(state, { phone, name, ...(birthday ? { birthday } : {}) }, now);
   if (invalid) return { ok: false, state, reason: invalid };
 
   // Step 5 / EF-01 / BR-07

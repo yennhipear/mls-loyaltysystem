@@ -1,17 +1,14 @@
-import { Ticket } from "lucide-react";
+import { CakeSlice, CalendarDays, Info, LogOut, Phone, QrCode } from "lucide-react";
 
+import { FauxQr } from "@/components/app/PhoneSheet";
 import { TierBadge } from "@/components/loyalty/TierBadge";
-import { formatDate, formatPoints } from "@/lib/format";
+import { Button } from "@/components/ui/button";
+import { formatDate } from "@/lib/format";
 import { useActiveCustomer, useLoyalty } from "@/lib/loyalty/store";
-import { cn } from "@/lib/utils";
 
 export function AccountScreen() {
-  const { state } = useLoyalty();
+  const { actions } = useLoyalty();
   const customer = useActiveCustomer();
-  const vouchers = state.customerVouchers
-    .filter((v) => v.customerId === customer.id)
-    .sort((a, b) => b.redeemedAt.localeCompare(a.redeemedAt));
-  const now = Date.now();
 
   return (
     <div className="space-y-4 p-4">
@@ -21,42 +18,51 @@ export function AccountScreen() {
         </div>
         <div className="flex-1">
           <p className="font-semibold">{customer.name}</p>
-          <p className="text-xs text-muted-foreground">
-            {customer.phone} · {customer.memberCode}
-          </p>
+          <p className="text-xs text-muted-foreground">{customer.memberCode}</p>
           <TierBadge tier={customer.tier} className="mt-1" />
         </div>
       </div>
 
-      <div>
-        <h3 className="mb-2 flex items-center gap-1.5 font-display text-base font-bold">
-          <Ticket className="size-4" /> Voucher của tôi
-        </h3>
-        {vouchers.length === 0 && <p className="rounded-2xl bg-muted p-4 text-center text-sm text-muted-foreground">Chưa có voucher nào</p>}
-        <div className="space-y-2">
-          {vouchers.map((v) => {
-            const expired = new Date(v.expiresAt).getTime() < now;
-            return (
-              <div
-                key={v.id}
-                className={cn("relative flex overflow-hidden rounded-2xl border border-border bg-card shadow-soft", expired && "opacity-50")}
-              >
-                <div className="flex w-20 shrink-0 flex-col items-center justify-center border-r-2 border-dashed border-border bg-secondary p-2 text-center">
-                  <span className="font-display text-sm font-bold tabular">{formatPoints(v.cost)}</span>
-                  <span className="text-[10px] text-muted-foreground">điểm</span>
-                </div>
-                <div className="flex-1 p-3">
-                  <p className="text-sm font-semibold">{v.name}</p>
-                  <p className="font-mono text-xs tracking-wider text-primary">{v.code}</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {expired ? "Đã hết hạn" : `HSD: ${formatDate(v.expiresAt)}`} · đổi ngày {formatDate(v.redeemedAt)}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
+      <div className="flex items-center gap-3 rounded-2xl border border-border bg-card p-3 shadow-soft">
+        <div className="rounded-xl bg-background p-1.5">
+          <FauxQr value={customer.memberCode} className="size-20" />
         </div>
+        <p className="flex-1 text-xs text-muted-foreground">
+          <span className="mb-1 flex items-center gap-1 font-semibold uppercase tracking-wider">
+            <QrCode className="size-3.5" /> QR thành viên
+          </span>
+          Thu ngân quét mã này hoặc nhập số điện thoại để tích điểm.
+        </p>
       </div>
+
+      <dl className="divide-y divide-border rounded-2xl border border-border bg-card text-sm shadow-soft">
+        <Row icon={<Phone className="size-4" />} label="Số điện thoại" value={customer.phone} />
+        <Row
+          icon={<CakeSlice className="size-4" />}
+          label="Ngày sinh"
+          value={customer.birthday ? formatDate(`${customer.birthday}T12:00:00+07:00`) : "Chưa khai báo"}
+        />
+        <Row icon={<CalendarDays className="size-4" />} label="Ngày tham gia" value={formatDate(customer.joinedAt)} />
+      </dl>
+      <p className="flex gap-2 rounded-xl bg-muted p-3 text-xs text-muted-foreground">
+        <Info className="mt-0.5 size-3.5 shrink-0" />
+        Ngày sinh không thể tự sửa trên app. Vui lòng nhờ nhân viên cửa hàng cập nhật (BR-26)
+        {customer.birthday ? "." : " để nhận coupon sinh nhật."}
+      </p>
+
+      <Button variant="outline" className="w-full" onClick={() => actions.setActiveCustomer("")}>
+        <LogOut /> Đăng xuất
+      </Button>
+    </div>
+  );
+}
+
+function Row({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3">
+      <span className="text-muted-foreground">{icon}</span>
+      <dt className="flex-1 text-muted-foreground">{label}</dt>
+      <dd className="font-medium tabular">{value}</dd>
     </div>
   );
 }
