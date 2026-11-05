@@ -167,7 +167,7 @@ export function SignupScreen() {
           <div className="space-y-2 text-center">
             <p className="text-sm text-muted-foreground">Nhập mã 6 số đã gửi tới {maskPhone(normalizePhone(phone))}</p>
             <div className="flex justify-center">
-              <InputOTP maxLength={6} value={code} onChange={setCode} aria-label="Mã OTP">
+              <InputOTP maxLength={6} value={code} onChange={setCode} aria-label="Mã OTP" autoFocus inputMode="numeric">
                 <InputOTPGroup>
                   {[0, 1, 2, 3, 4, 5].map((i) => (
                     <InputOTPSlot key={i} index={i} />
