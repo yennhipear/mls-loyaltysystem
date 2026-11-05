@@ -3,7 +3,11 @@ import type {
   CouponDiscount,
   Customer,
   CustomerOffer,
+  Invoice,
+  InvoiceLine,
+  InvoiceReturn,
   LoyaltyState,
+  ReturnCondition,
   Offer,
   PointTransaction,
   SystemLogEntry,
@@ -351,12 +355,227 @@ export function queuePurchase(state: LoyaltyState, input: { customerId: string; 
   return log(next, "UC-01 EF-01", `Loyalty không phản hồi sau 3s — hoá đơn #${input.invoiceId} vào hàng đợi đồng bộ`, "warn", now);
 }
 
+/** Replays the queue in order — a queued sale is credited before a queued return of that sale is deducted. */
 export function syncQueue(state: LoyaltyState, now = new Date()): { state: LoyaltyState; synced: number } {
   let next: LoyaltyState = { ...state, queue: [] };
   for (const q of state.queue) {
-    next = applyPurchase(next, { customerId: q.customerId, invoiceId: q.invoiceId, amount: q.amount, ...(q.discount ? { discount: q.discount } : {}), delayed: true }, now).state;
+    if (q.kind === "return") next = applyReturnPoints(next, { invoiceId: q.invoiceId, returnId: q.returnId, delayed: true }, now).state;
+    else next = applyPurchase(next, { customerId: q.customerId, invoiceId: q.invoiceId, amount: q.amount, ...(q.discount ? { discount: q.discount } : {}), delayed: true }, now).state;
   }
   return { state: next, synced: state.queue.length };
+}
+
+/** POS keeps a record of every sale (member or guest) so it can later be returned (UC-07). */
+export function recordSale(
+  state: LoyaltyState,
+  input: { invoiceId: string; customerId?: string; lines: Omit<InvoiceLine, "returnedQty">[]; discount: number },
+  now = new Date(),
+): LoyaltyState {
+  const lines = input.lines.map((l) => ({ ...l, returnedQty: 0 }));
+  const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  const invoice: Invoice = {
+    id: input.invoiceId,
+    ...(input.customerId ? { customerId: input.customerId } : {}),
+    lines,
+    subtotal,
+    discount: input.discount,
+    paid: subtotal - input.discount,
+    createdAt: now.toISOString(),
+    returns: [],
+  };
+  return { ...state, invoices: [invoice, ...state.invoices] };
+}
+
+// ---------------------------------------------------------------------------
+// UC-07 — Returns and point reversal
+// ---------------------------------------------------------------------------
+
+/** A9 — returns accepted within 7 days of purchase */
+export const RETURN_WINDOW_DAYS = 7;
+
+export function findInvoice(state: LoyaltyState, query: string): Invoice | undefined {
+  const id = query.trim().replace(/^#/, "").toUpperCase();
+  return state.invoices.find((i) => i.id.toUpperCase() === id);
+}
+
+export function returnDeadline(invoice: Invoice): Date {
+  return new Date(new Date(invoice.createdAt).getTime() + RETURN_WINDOW_DAYS * 86400000);
+}
+
+export type ReturnError = "not_found" | "expired" | "nothing_selected" | "too_many" | "opened" | "clearance";
+export type ReturnLineInput = { productId: string; qty: number; condition: ReturnCondition };
+
+/**
+ * UC-07 steps 2–3 / EF-01 — the POS store-policy check (A9). Loyalty is not involved (BR-14).
+ * Opened items are only accepted when defective or the wrong item (AF-02); clearance items never.
+ */
+export function validateReturn(invoice: Invoice | undefined, lines: ReturnLineInput[], now = new Date()): ReturnError | null {
+  if (!invoice) return "not_found";
+  if (now.getTime() > returnDeadline(invoice).getTime()) return "expired";
+  const chosen = lines.filter((l) => l.qty > 0);
+  if (chosen.length === 0) return "nothing_selected";
+  for (const l of chosen) {
+    const line = invoice.lines.find((x) => x.productId === l.productId);
+    if (!line || l.qty > line.qty - line.returnedQty) return "too_many";
+    if (line.clearance) return "clearance";
+    if (l.condition === "opened") return "opened";
+  }
+  return null;
+}
+
+const RETURN_ERROR_LOG: Record<ReturnError, string> = {
+  not_found: "không có hoá đơn",
+  expired: `quá hạn ${RETURN_WINDOW_DAYS} ngày`,
+  nothing_selected: "chưa chọn sản phẩm trả",
+  too_many: "số lượng trả vượt số lượng còn lại trên hoá đơn",
+  opened: "sản phẩm đã mở/đã dùng, không lỗi",
+  clearance: "hàng khuyến mãi xả kho/quà tặng kèm",
+};
+
+export type AcceptReturnResult =
+  | { ok: true; state: LoyaltyState; invoice: Invoice; ret: InvoiceReturn }
+  | { ok: false; state: LoyaltyState; reason: ReturnError };
+
+/**
+ * UC-07 step 3 — POS accepts the return and refunds via the original payment method (BR-14).
+ * Refund = paid share of the returned goods (coupon discount spread pro rata).
+ * Points are handled separately by `applyReturnPoints` / `queueReturn`.
+ */
+export function acceptReturn(state: LoyaltyState, input: { invoiceId: string; lines: ReturnLineInput[] }, now = new Date()): AcceptReturnResult {
+  const invoice = findInvoice(state, input.invoiceId);
+  const err = validateReturn(invoice, input.lines, now);
+  if (err) {
+    // EF-01 — nothing is sent to Loyalty, points unchanged
+    return { ok: false, state: log(state, "UC-07 EF-01", `POS từ chối trả hàng #${input.invoiceId.replace(/^#/, "")} — ${RETURN_ERROR_LOG[err]}. Điểm không thay đổi`, "warn", now), reason: err };
+  }
+  const inv = invoice!;
+  const chosen = input.lines.filter((l) => l.qty > 0);
+  const value = chosen.reduce((s, l) => s + inv.lines.find((x) => x.productId === l.productId)!.price * l.qty, 0);
+  const refund = inv.subtotal > 0 ? Math.round((inv.paid * value) / inv.subtotal) : 0;
+  const ret: InvoiceReturn = { id: uid("ret"), createdAt: now.toISOString(), lines: chosen, value, refund, pointStatus: "no_points", points: 0 };
+  const updated: Invoice = {
+    ...inv,
+    lines: inv.lines.map((l) => {
+      const r = chosen.find((c) => c.productId === l.productId);
+      return r ? { ...l, returnedQty: l.returnedQty + r.qty } : l;
+    }),
+    returns: [...inv.returns, ret],
+  };
+  let next: LoyaltyState = { ...state, invoices: state.invoices.map((i) => (i.id === inv.id ? updated : i)) };
+  const partial = value < inv.subtotal;
+  next = log(
+    next,
+    chosen.some((l) => l.condition === "defective") ? "UC-07 AF-02" : "UC-07 B3",
+    `POS chấp nhận trả${partial ? " một phần" : ""} hoá đơn #${inv.id} — hàng trả ${value.toLocaleString("vi-VN")}đ, hoàn ${refund.toLocaleString("vi-VN")}đ theo hình thức thanh toán ban đầu`,
+    "info",
+    now,
+  );
+  return { ok: true, state: next, invoice: updated, ret };
+}
+
+/**
+ * BR-11 / AF-01 / AF-03 — points to take back = points actually earned on the invoice × returned value ÷ invoice total,
+ * rounded down. Computed on the cumulative returned value so that several partial returns never take back
+ * more than was earned, and a full return takes back exactly everything.
+ */
+export function returnPointsFor(earnedPoints: number, earnedOnAmount: number, cumulativeReturnedValue: number, alreadyDeducted: number): number {
+  if (earnedOnAmount <= 0) return 0;
+  const target = Math.floor((earnedPoints * Math.min(cumulativeReturnedValue, earnedOnAmount)) / earnedOnAmount);
+  return Math.max(0, target - alreadyDeducted);
+}
+
+export interface ReturnOutcome {
+  points: number;
+  customer?: Customer;
+  /** AF-05 — earned12m dropped below the current tier's minimum, tier kept until review (BR-13) */
+  belowTier: boolean;
+  /** EF-03 — no matching earn transaction */
+  noEarn: boolean;
+}
+
+/** UC-07 steps 4–7 — Loyalty deducts the points and notifies the customer. */
+export function applyReturnPoints(
+  state: LoyaltyState,
+  input: { invoiceId: string; returnId: string; delayed?: boolean },
+  now = new Date(),
+): { state: LoyaltyState; outcome: ReturnOutcome } {
+  const inv = state.invoices.find((i) => i.id === input.invoiceId);
+  const ret = inv?.returns.find((r) => r.id === input.returnId);
+  if (!inv || !ret) return { state, outcome: { points: 0, belowTier: false, noEarn: true } };
+  const setRet = (s: LoyaltyState, patch: Partial<InvoiceReturn>): LoyaltyState => ({
+    ...s,
+    invoices: s.invoices.map((i) => (i.id === inv.id ? { ...i, returns: i.returns.map((r) => (r.id === ret.id ? { ...r, ...patch } : r)) } : i)),
+  });
+
+  const earnTx = inv.customerId ? state.transactions.find((t) => t.type === "earn" && t.invoiceId === inv.id && t.customerId === inv.customerId) : undefined;
+  const customer = earnTx ? state.customers.find((c) => c.id === earnTx.customerId) : undefined;
+  if (!earnTx || !customer) {
+    // EF-03 — the original sale had no member code: nothing to deduct, log for reconciliation
+    const next = log(setRet(state, { pointStatus: "no_points", points: 0 }), "UC-07 EF-03", `Hoá đơn #${inv.id} không có giao dịch tích điểm — không trừ điểm, ghi log đối soát`, "warn", now);
+    return { state: next, outcome: { points: 0, belowTier: false, noEarn: true } };
+  }
+
+  const cumulative = inv.returns.filter((r) => r.pointStatus !== "queued" || r.id === ret.id).reduce((s, r) => s + r.value, 0);
+  const already = -state.transactions.filter((t) => t.type === "reversal" && t.invoiceId === inv.id && t.customerId === customer.id).reduce((s, t) => s + t.points, 0);
+  const points = returnPointsFor(earnTx.points, earnTx.amount ?? inv.subtotal, cumulative, already);
+
+  const earned12m = Math.max(0, customer.earned12m - points);
+  // BR-13 — tier is NOT lowered here; AF-04 / BR-12 — balance may go negative
+  const updated: Customer = { ...customer, balance: customer.balance - points, earned12m };
+  const minForTier = tiersFor(state.settings.tierThresholds).find((t) => t.id === customer.tier)?.minPoints ?? 0;
+  const belowTier = earned12m < minForTier;
+  const partial = ret.value < inv.subtotal;
+
+  const tx: PointTransaction = {
+    id: uid("tx"),
+    customerId: customer.id,
+    type: "reversal",
+    points: -points,
+    title: `Trả hàng${partial ? " một phần" : ""} - Hoá đơn #${inv.id}`,
+    invoiceId: inv.id,
+    amount: ret.value,
+    ...(earnTx.rate ? { rate: earnTx.rate } : {}),
+    ...(input.delayed ? { delayed: true } : {}),
+    createdAt: now.toISOString(),
+  };
+  let next: LoyaltyState = {
+    ...setRet(state, { pointStatus: "deducted", points }),
+    customers: state.customers.map((c) => (c.id === customer.id ? updated : c)),
+    transactions: [tx, ...state.transactions],
+  };
+  next = notify(next, {
+    customerId: customer.id,
+    kind: "reversal",
+    title: "Điểm đã được trừ do trả hàng",
+    body: `−${points} điểm vì bạn đã trả ${partial ? "một phần " : ""}hoá đơn #${inv.id}. Số dư hiện tại: ${updated.balance.toLocaleString("vi-VN")} điểm.${
+      updated.balance < 0 ? " Số dư đang âm — chưa đổi được voucher; điểm tích lần sau sẽ bù phần âm trước." : ""
+    }`,
+    createdAt: now.toISOString(),
+  });
+  next = log(
+    next,
+    input.delayed ? "UC-07 EF-02" : partial ? "UC-07 AF-01" : "UC-07 B5-7",
+    `${customer.memberCode}: trả ${ret.value.toLocaleString("vi-VN")}đ / ${(earnTx.amount ?? inv.subtotal).toLocaleString("vi-VN")}đ của hoá đơn (đã tích ${earnTx.points} điểm) → −${points} điểm${
+      updated.balance < 0 ? `, số dư âm ${updated.balance.toLocaleString("vi-VN")}` : ""
+    }`,
+    "success",
+    now,
+  );
+  if (updated.balance < 0 && customer.balance >= 0) next = log(next, "UC-07 AF-04", `${customer.memberCode} số dư âm (BR-12) — chặn đổi voucher, lần tích sau bù phần âm trước`, "warn", now);
+  if (belowTier) next = log(next, "UC-07 AF-05", `${customer.memberCode} điểm 12 tháng còn ${earned12m.toLocaleString("vi-VN")}, dưới ngưỡng ${tierLabel(customer.tier)} — giữ hạng đến kỳ xét hạng (BR-13)`, "info", now);
+  return { state: next, outcome: { points, customer: updated, belowTier, noEarn: false } };
+}
+
+/** UC-07 EF-02 — refund already done at POS; the deduction waits in the sync queue. */
+export function queueReturn(state: LoyaltyState, input: { invoiceId: string; returnId: string }, now = new Date()): LoyaltyState {
+  const inv = state.invoices.find((i) => i.id === input.invoiceId);
+  if (!inv) return state;
+  const next: LoyaltyState = {
+    ...state,
+    invoices: state.invoices.map((i) => (i.id === inv.id ? { ...i, returns: i.returns.map((r) => (r.id === input.returnId ? { ...r, pointStatus: "queued" as const } : r)) } : i)),
+    queue: [...state.queue, { kind: "return", id: uid("q"), customerId: inv.customerId ?? "", invoiceId: inv.id, returnId: input.returnId, createdAt: now.toISOString() }],
+  };
+  return log(next, "UC-07 EF-02", `Loyalty không phản hồi — POS vẫn hoàn tiền; yêu cầu trừ điểm hoá đơn #${inv.id} vào hàng đợi đồng bộ`, "warn", now);
 }
 
 // ---------------------------------------------------------------------------
