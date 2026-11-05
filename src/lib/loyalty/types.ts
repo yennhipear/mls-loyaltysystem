@@ -45,6 +45,8 @@ export interface PointTransaction {
   amount?: number;
   /** Earn-rate snapshot (VND per point) at the time of the transaction — FR-02, BR-15 */
   rate?: number;
+  /** Coupon discount on the invoice (VND). Points are earned on `amount` before this discount. */
+  discount?: number;
   delayed?: boolean;
   createdAt: string;
 }
@@ -124,19 +126,34 @@ export interface QueuedPurchase {
   customerId: string;
   invoiceId: string;
   amount: number;
+  discount?: number;
   createdAt: string;
 }
 
-/** loyalty_settings — FR-02 */
+/** Minimum points earned in 12 months for each tier above Thành viên (BR-28, FR-17) */
+export interface TierThresholds {
+  silver: number;
+  gold: number;
+  vip: number;
+}
+
+/** loyalty_settings — FR-02, FR-17 */
 export interface Settings {
   /** VND per 1 point */
   earnRate: number;
+  /** Thresholds in force now */
+  tierThresholds: TierThresholds;
+  /** Saved by Admin, applied at the next tier review period (BR-18); null = nothing pending */
+  pendingTierThresholds: TierThresholds | null;
+  /** Bumped on every config save — detects two Admins editing at once (UC-08 EF-03) */
+  configVersion: number;
   /** Demo switches */
   loyaltyOffline: boolean;
   simulateOutOfStock: boolean;
   simulateOfferStopped: boolean;
   simulateSystemError: boolean;
   simulateRegisterError: boolean;
+  simulateConfigError: boolean;
 }
 
 export interface SystemLogEntry {
@@ -144,6 +161,8 @@ export interface SystemLogEntry {
   at: string;
   ref: string;
   message: string;
+  /** Who made the change — BR-17 config audit */
+  actor?: string;
   level: "info" | "success" | "warn" | "error";
 }
 
