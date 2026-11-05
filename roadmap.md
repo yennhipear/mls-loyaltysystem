@@ -8,6 +8,11 @@
 - [x] App: "Ưu đãi của tôi", home, points history
 - [x] Admin + demo controls + overview page updated
 - [x] Verify end-to-end in browser
+- [x] Điểm tích trên tạm tính (trước coupon) — quyết định của user
+- [x] Đợt 3 — UC-08: Admin chỉnh tỷ lệ quy đổi + ngưỡng hạng, kiểm tra hợp lệ, xem trước lên/xuống hạng, chờ kỳ xét hạng, phát hiện 2 Admin sửa cùng lúc, lỗi hệ thống, lịch sử thay đổi
+- [ ] Đợt 2 — UC-07: trả hàng & thu hồi điểm (user hoãn lại)
+- [ ] Đợt 4 — UC-05 & UC-09: Admin tạo/sửa/dừng/xoá coupon & voucher
+- [ ] Đợt 5 — UC-04 hoàn thiện & UC-06 thông báo
 - [x] Đợt 1 — UC-10: POS quét QR voucher/coupon, tối đa 1 coupon/hoá đơn, đánh dấu Đã dùng, từ chối mã hết hạn/đã dùng/sai, lỗi kết nối
 
-Next (later BRD use cases): UC-04 xem điểm chi tiết, UC-05/09 Admin tạo ưu đãi, UC-06 hết hạn điểm, UC-07 trả hàng, UC-08 cấu hình hạng.
+Open questions for PO: độ dài kỳ xét hạng (BRD chưa nêu — demo dùng nút "Chạy kỳ xét hạng"); dùng chung coupon + voucher trên 1 hoá đơn (A11).

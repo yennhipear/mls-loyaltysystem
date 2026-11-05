@@ -77,11 +77,15 @@ export function createSeedState(now = new Date()): LoyaltyState {
     queue: [],
     settings: {
       earnRate: 10000,
+      tierThresholds: { silver: 200, gold: 600, vip: 2000 },
+      pendingTierThresholds: null,
+      configVersion: 1,
       loyaltyOffline: false,
       simulateOutOfStock: false,
       simulateOfferStopped: false,
       simulateSystemError: false,
       simulateRegisterError: false,
+      simulateConfigError: false,
     },
     log: [],
   };

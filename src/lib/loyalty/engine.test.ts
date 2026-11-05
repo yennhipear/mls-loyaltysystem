@@ -7,11 +7,16 @@ import {
   couponDiscountAmount,
   listOffers,
   offerAvailability,
+  previewTierChanges,
   queuePurchase,
   redeemOfferAtPos,
   registerMember,
+  runTierReview,
+  saveEarnRate,
+  saveTierThresholds,
   syncQueue,
   tierForPoints,
+  validateThresholds,
 } from "./engine";
 import { createSeedState } from "./seed";
 import type { LoyaltyState } from "./types";
@@ -179,6 +184,83 @@ describe("UC-02 offers", () => {
     expect(cus(res.state, "c1").balance).toBe(1450);
     expect(offer(res.state, "o1").stock).toBe(40);
     expect(res.state.customerOffers).toHaveLength(seed().customerOffers.length);
+  });
+});
+
+describe("Earning with a coupon", () => {
+  it("Points are earned on the total before the coupon: 489.000đ − 30.000đ coupon → 48 points", () => {
+    const { outcome, state } = applyPurchase(seed(), { customerId: "c3", invoiceId: "D1", amount: 489000, discount: 30000 }, NOW);
+    expect(outcome.points).toBe(48);
+    expect(state.transactions[0]!.discount).toBe(30000);
+  });
+});
+
+describe("UC-08 configure earn rate and tiers", () => {
+  const v = (s: LoyaltyState) => s.settings.configVersion;
+
+  it("US-13: a valid new rate applies to the next transaction only", () => {
+    const s0 = seed();
+    const res = saveEarnRate(s0, { rate: 20000, baseVersion: v(s0), actor: "admin.01" }, NOW);
+    if (!res.ok) throw new Error("expected save");
+    const { outcome } = applyPurchase(res.state, { customerId: "c3", invoiceId: "R1", amount: 100000 }, NOW);
+    expect(outcome.points).toBe(5);
+    // BR-15: an old transaction keeps its rate
+    expect(res.state.transactions.find((t) => t.id === "t1")!.rate).toBe(10000);
+  });
+
+  it("EF-01: a rate of 0 is rejected and the old rate is kept", () => {
+    const s0 = seed();
+    const res = saveEarnRate(s0, { rate: 0, baseVersion: v(s0), actor: "admin.01" }, NOW);
+    expect(!res.ok && res.reason).toBe("invalid");
+    expect(res.state.settings.earnRate).toBe(10000);
+  });
+
+  it("EF-01: a threshold of 0 is rejected", () => {
+    expect(validateThresholds({ silver: 0, gold: 600, vip: 2000 })).toBe("invalid");
+  });
+
+  it("EF-02 / BR-19: thresholds must increase Bạc < Vàng < Kim cương", () => {
+    expect(validateThresholds({ silver: 600, gold: 600, vip: 2000 })).toBe("not_increasing");
+    expect(validateThresholds({ silver: 300, gold: 900, vip: 3000 })).toBeNull();
+  });
+
+  it("FR-17 preview: Vàng from 600 → 1500 would move Thảo Vy (1.450) down to Bạc", () => {
+    const p = previewTierChanges(seed(), { silver: 200, gold: 1500, vip: 2000 });
+    expect(p.down.map((d) => [d.customer.id, d.to])).toEqual([["c1", "silver"]]);
+  });
+
+  it("BR-18: saved thresholds don't change anyone's tier until the next review", () => {
+    const s0 = seed();
+    const res = saveTierThresholds(s0, { thresholds: { silver: 200, gold: 1500, vip: 2000 }, baseVersion: v(s0), actor: "admin.01" }, NOW);
+    if (!res.ok) throw new Error("expected save");
+    expect(cus(res.state, "c1").tier).toBe("gold");
+    expect(res.state.settings.tierThresholds.gold).toBe(600);
+    const review = runTierReview(res.state, NOW);
+    expect(cus(review.state, "c1").tier).toBe("silver");
+    expect(review.state.settings.tierThresholds.gold).toBe(1500);
+  });
+
+  it("EF-03: second Admin saving on stale data is asked to reload", () => {
+    const s0 = seed();
+    const base = v(s0);
+    const first = saveEarnRate(s0, { rate: 20000, baseVersion: base, actor: "admin.01" }, NOW);
+    const second = saveEarnRate(first.state, { rate: 5000, baseVersion: base, actor: "admin.02" }, NOW);
+    expect(!second.ok && second.reason).toBe("conflict");
+    expect(second.state.settings.earnRate).toBe(20000);
+  });
+
+  it("EF-04: system error keeps the old config", () => {
+    const s0 = seed();
+    s0.settings.simulateConfigError = true;
+    const res = saveTierThresholds(s0, { thresholds: { silver: 300, gold: 900, vip: 3000 }, baseVersion: v(s0), actor: "admin.01" }, NOW);
+    expect(!res.ok && res.reason).toBe("system_error");
+    expect(res.state.settings.pendingTierThresholds).toBeNull();
+  });
+
+  it("BR-17: config changes are logged with who made them", () => {
+    const s0 = seed();
+    const res = saveEarnRate(s0, { rate: 20000, baseVersion: v(s0), actor: "admin.02" }, NOW);
+    expect(res.state.log[0]!.actor).toBe("admin.02");
   });
 });
 
