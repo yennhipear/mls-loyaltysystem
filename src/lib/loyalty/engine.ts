@@ -560,7 +560,7 @@ export type UseOfferResult =
  * Steps 4–8: POS sends the scanned code to Loyalty, Loyalty validates it (unused, not expired),
  * POS applies it and Loyalty marks it "Đã dùng". `appliedIds` = offers already applied to this invoice.
  */
-export function useOfferAtPos(
+export function redeemOfferAtPos(
   state: LoyaltyState,
   input: { code: string; invoiceId: string; appliedIds: string[] },
   now = new Date(),
