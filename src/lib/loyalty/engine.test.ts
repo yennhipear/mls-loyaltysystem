@@ -1,104 +1,181 @@
 import { describe, expect, it } from "vitest";
 
-import { applyPurchase, calcEarnedPoints, redeemVoucher, registerMember, syncQueue, queuePurchase, tierForPoints } from "./engine";
+import {
+  applyPurchase,
+  calcEarnedPoints,
+  claimOffer,
+  listOffers,
+  offerAvailability,
+  queuePurchase,
+  registerMember,
+  syncQueue,
+  tierForPoints,
+} from "./engine";
 import { createSeedState } from "./seed";
+import type { LoyaltyState } from "./types";
 
-const NOW = new Date("2026-10-30T10:00:00+07:00");
+// Seed is built relative to NOW so offer windows are live and c1's birthday is this month.
+const NOW = new Date("2026-11-05T10:00:00+07:00");
+const seed = () => createSeedState(NOW);
+const cus = (s: LoyaltyState, id: string) => s.customers.find((c) => c.id === id)!;
+const offer = (s: LoyaltyState, id: string) => s.offers.find((o) => o.id === id)!;
 
 describe("UC-01 earn rules", () => {
   it("BR-01: 10.000đ = 1 point, rounded down (45.000đ → 4)", () => {
-    expect(calcEarnedPoints(45000, 10000, false, false).total).toBe(4);
+    expect(calcEarnedPoints(45000, 10000)).toBe(4);
   });
 
-  it("BR-02: VIP gets double points while the VIP promo is active", () => {
-    expect(calcEarnedPoints(450000, 10000, true, true).total).toBe(90);
-  });
-
-  it("FR-07: non-VIP does not get double points during the promo", () => {
-    expect(calcEarnedPoints(450000, 10000, false, true).total).toBe(45);
+  it("BR-02 removed: a VIP earns the same points as everyone else", () => {
+    const { outcome } = applyPurchase(seed(), { customerId: "c2", invoiceId: "X0", amount: 450000 }, NOW);
+    expect(outcome.points).toBe(45);
   });
 
   it("FR-02: purchase uses the current configured rate", () => {
-    const s = createSeedState();
+    const s = seed();
     s.settings.earnRate = 20000;
     const { outcome } = applyPurchase(s, { customerId: "c3", invoiceId: "X1", amount: 100000 }, NOW);
     expect(outcome.points).toBe(5);
   });
 
-  it("FR-06: crossing 4.000 points in 12 months upgrades Gold → VIP", () => {
-    const s = createSeedState(); // c1: Gold, earned12m 2450
-    const { outcome } = applyPurchase(s, { customerId: "c1", invoiceId: "X2", amount: 15500000 }, NOW);
+  it("BR-28: default thresholds Bạc 200 / Vàng 600 / Kim cương 2000", () => {
+    expect(tierForPoints(199)).toBe("member");
+    expect(tierForPoints(200)).toBe("silver");
+    expect(tierForPoints(600)).toBe("gold");
+    expect(tierForPoints(1999)).toBe("gold");
+    expect(tierForPoints(2000)).toBe("vip");
+  });
+
+  it("FR-06: crossing 2.000 points in 12 months upgrades Vàng → Kim cương", () => {
+    const { outcome } = applyPurchase(seed(), { customerId: "c1", invoiceId: "X2", amount: 5500000 }, NOW); // 1450 + 550
     expect(outcome.tierUpgradedTo).toBe("vip");
-    expect(tierForPoints(3999)).toBe("gold");
+  });
+
+  it("BR-12: points earned fill a negative balance first", () => {
+    const { outcome } = applyPurchase(seed(), { customerId: "c4", invoiceId: "X3", amount: 500000 }, NOW); // -35 + 50
+    expect(outcome.coveredNegative).toBe(35);
+    expect(outcome.customer.balance).toBe(15);
   });
 
   it("EF-01: queued purchases are credited after sync", () => {
-    let s = createSeedState();
-    s = queuePurchase(s, { customerId: "c3", invoiceId: "Q1", amount: 300000 }, NOW);
-    expect(s.customers.find((c) => c.id === "c3")!.balance).toBe(320);
+    let s = queuePurchase(seed(), { customerId: "c3", invoiceId: "Q1", amount: 300000 }, NOW);
+    expect(cus(s, "c3").balance).toBe(120);
     const res = syncQueue(s, NOW);
-    expect(res.state.customers.find((c) => c.id === "c3")!.balance).toBe(350);
-    expect(res.state.queue).toHaveLength(0);
+    s = res.state;
+    expect(cus(s, "c3").balance).toBe(150);
+    expect(s.queue).toHaveLength(0);
   });
 });
 
 describe("UC-03 registration", () => {
   it("BR-07: a phone number can only register once", () => {
-    const res = registerMember(createSeedState(), "0901234567", "Người khác", NOW);
-    expect(res.ok).toBe(false);
+    const res = registerMember(seed(), { phone: "0901234567", name: "Người khác", channel: "pos" }, NOW);
+    expect(!res.ok && res.reason).toBe("duplicate");
   });
 
   it("FR-11: new member starts at Thành viên with 0 points", () => {
-    const res = registerMember(createSeedState(), "0933111222", "Phạm Thu", NOW);
+    const res = registerMember(seed(), { phone: "0933111222", name: "Phạm Thu", channel: "pos" }, NOW);
     expect(res.ok && res.customer.tier).toBe("member");
     expect(res.ok && res.customer.balance).toBe(0);
   });
+
+  it("EF-02: invalid phone format is rejected", () => {
+    const res = registerMember(seed(), { phone: "12345", name: "Phạm Thu", channel: "app" }, NOW);
+    expect(!res.ok && res.reason).toBe("invalid_phone");
+  });
+
+  it("EF-03: system error creates no account", () => {
+    const s = seed();
+    s.settings.simulateRegisterError = true;
+    const res = registerMember(s, { phone: "0933111222", name: "Phạm Thu", channel: "pos" }, NOW);
+    expect(!res.ok && res.reason).toBe("system_error");
+    expect(res.state.customers).toHaveLength(4);
+  });
+
+  it("AF-01: no birthday → the birthday coupon is not shown", () => {
+    const res = registerMember(seed(), { phone: "0933111222", name: "Phạm Thu", channel: "pos" }, NOW);
+    if (!res.ok) throw new Error("expected success");
+    const ids = listOffers(res.state, res.customer, "all", NOW).map((x) => x.offer.id);
+    expect(ids).not.toContain("o7");
+  });
 });
 
-describe("UC-02 redeem rules", () => {
-  it("FR-05: balance drops by exactly the voucher cost", () => {
-    const res = redeemVoucher(createSeedState(), "c1", "v1", NOW, "MLS-TEST0001");
+describe("UC-02 offers", () => {
+  it("FR-05: redeeming a voucher deducts exactly its cost", () => {
+    const res = claimOffer(seed(), "c1", "o1", NOW, "MLS-TEST0001"); // 1450 − 300
     expect(res.ok).toBe(true);
-    expect(res.state.customers.find((c) => c.id === "c1")!.balance).toBe(1950);
+    expect(cus(res.state, "c1").balance).toBe(1150);
   });
 
-  it("BR-05: voucher expires 30 days after redemption", () => {
-    const res = redeemVoucher(createSeedState(), "c1", "v1", NOW);
+  it("BR-23: each claim reduces limited stock by 1", () => {
+    const res = claimOffer(seed(), "c1", "o1", NOW);
+    expect(offer(res.state, "o1").stock).toBe(39);
+  });
+
+  it("BR-05: voucher expiry is the end day of the offer window, not 30 days", () => {
+    const s = seed();
+    const res = claimOffer(s, "c1", "o1", NOW);
     if (!res.ok) throw new Error("expected success");
-    expect(new Date(res.voucher.expiresAt).getTime() - NOW.getTime()).toBe(30 * 86400000);
+    expect(res.claimed.expiresAt.slice(0, 10)).not.toBe(new Date(NOW.getTime() + 30 * 86400000).toISOString().slice(0, 10));
+    expect(new Date(res.claimed.expiresAt).getTime()).toBeGreaterThan(new Date(offer(s, "o1").endAt!).getTime());
   });
 
-  it("AF-01 / BR-04: not enough points is rejected and balance is unchanged", () => {
-    const res = redeemVoucher(createSeedState(), "c1", "v9", NOW); // 4.500 > 2.450
-    expect(res.ok).toBe(false);
+  it("BR-04: not enough points → rejected, balance unchanged", () => {
+    const res = claimOffer(seed(), "c1", "o6", NOW); // 1800 > 1450
     expect(!res.ok && res.reason).toBe("insufficient");
-    expect(res.state.customers.find((c) => c.id === "c1")!.balance).toBe(2450);
+    expect(cus(res.state, "c1").balance).toBe(1450);
   });
 
-  it("AF-01 / US-06: suggestions only include vouchers the customer can afford", () => {
-    const res = redeemVoucher(createSeedState(), "c1", "v9", NOW);
-    expect(!res.ok && res.suggestions.every((v) => v.cost <= 2450)).toBe(true);
+  it("BR-12: negative balance cannot redeem a voucher", () => {
+    expect(offerAvailability(seed(), cus(seed(), "c4"), offer(seed(), "o1"), NOW)).toBe("negative_balance");
   });
 
-  it("AF-02: non-VIP cannot redeem a VIP-only voucher", () => {
-    const res = redeemVoucher(createSeedState(), "c1", "v5", NOW);
-    expect(!res.ok && res.reason).toBe("vip_locked");
+  it("FR-18: out-of-tier voucher is locked, out-of-tier coupon is hidden", () => {
+    const s = seed();
+    expect(offerAvailability(s, cus(s, "c1"), offer(s, "o4"), NOW)).toBe("out_of_tier");
+    expect(offerAvailability(s, cus(s, "c1"), offer(s, "o9"), NOW)).toBe("hidden");
+  });
+
+  it("FR-19: stock 0 shows Hết lượt", () => {
+    const s = seed();
+    expect(offerAvailability(s, cus(s, "c1"), offer(s, "o5"), NOW)).toBe("sold_out");
+  });
+
+  it("AF-03 / BR-21: coupon is saved free and only once", () => {
+    const first = claimOffer(seed(), "c1", "o8", NOW);
+    expect(first.ok).toBe(true);
+    expect(cus(first.state, "c1").balance).toBe(1450);
+    const second = claimOffer(first.state, "c1", "o8", NOW);
+    expect(!second.ok && second.reason).toBe("already_saved");
+  });
+
+  it("BR-20: birthday coupon only shows in the customer's birth month", () => {
+    const s = seed();
+    expect(offerAvailability(s, cus(s, "c1"), offer(s, "o7"), NOW)).toBe("available");
+    expect(offerAvailability(s, cus(s, "c2"), offer(s, "o7"), NOW)).toBe("hidden");
   });
 
   it("EF-01: sold out at confirmation → no points deducted", () => {
-    const s = createSeedState();
+    const s = seed();
     s.settings.simulateOutOfStock = true;
-    const res = redeemVoucher(s, "c1", "v1", NOW);
-    expect(!res.ok && res.reason).toBe("out_of_stock");
-    expect(res.state.customers.find((c) => c.id === "c1")!.balance).toBe(2450);
+    const res = claimOffer(s, "c1", "o1", NOW);
+    expect(!res.ok && res.reason).toBe("sold_out");
+    expect(cus(res.state, "c1").balance).toBe(1450);
   });
 
-  it("EF-02: system error rolls back — no points deducted, no code issued", () => {
-    const s = createSeedState();
+  it("EF-02: stopped offer → unavailable", () => {
+    const s = seed();
+    s.settings.simulateOfferStopped = true;
+    const res = claimOffer(s, "c1", "o1", NOW);
+    expect(!res.ok && res.reason).toBe("unavailable");
+  });
+
+  it("EF-04: system error → no points and no stock deducted", () => {
+    const s = seed();
     s.settings.simulateSystemError = true;
-    const res = redeemVoucher(s, "c1", "v1", NOW);
+    const res = claimOffer(s, "c1", "o1", NOW);
     expect(!res.ok && res.reason).toBe("system_error");
-    expect(res.state.customers.find((c) => c.id === "c1")!.balance).toBe(2450);
-    expect(res.state.customerVouchers).toHaveLength(1);
+    expect(cus(res.state, "c1").balance).toBe(1450);
+    expect(offer(res.state, "o1").stock).toBe(40);
+    expect(res.state.customerOffers).toHaveLength(1);
   });
 });
