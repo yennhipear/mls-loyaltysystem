@@ -2,11 +2,13 @@ import { tierCardClass, TierBadge } from "@/components/loyalty/TierBadge";
 import { Progress } from "@/components/ui/progress";
 import { formatPoints } from "@/lib/format";
 import { tierProgress } from "@/lib/loyalty/engine";
+import { useLoyalty } from "@/lib/loyalty/store";
 import type { Customer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
 export function MemberCard({ customer, compact }: { customer: Customer; compact?: boolean }) {
-  const prog = tierProgress(customer.earned12m);
+  const { state } = useLoyalty();
+  const prog = tierProgress(customer.tier, customer.earned12m, state.settings.tierThresholds);
   const initials = customer.name
     .split(" ")
     .slice(-2)

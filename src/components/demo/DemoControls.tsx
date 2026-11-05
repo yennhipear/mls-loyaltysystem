@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { formatPoints, formatTime } from "@/lib/format";
-import { TIERS, tierLabel } from "@/lib/loyalty/engine";
+import { tierLabel, tiersFor } from "@/lib/loyalty/engine";
 import { useLoyalty } from "@/lib/loyalty/store";
 import { cn } from "@/lib/utils";
 
@@ -54,43 +54,30 @@ export function CustomerPicker({ label = "Khách hàng đang mở app" }: { labe
   );
 }
 
+/** Read-only summary; editing lives on the admin page (UC-08). */
 export function ProgramSettings() {
-  const { state, actions } = useLoyalty();
+  const { state } = useLoyalty();
   const s = state.settings;
   return (
     <div className="space-y-3">
       <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Cấu hình chương trình</p>
-      <div className="flex items-center justify-between gap-2">
-        <label className="text-sm">Tỷ lệ quy đổi</label>
-        <Select
-          value={String(s.earnRate)}
-          onValueChange={(v) =>
-            actions.updateSettings({ earnRate: Number(v) }, "FR-02", `Đổi tỷ lệ quy đổi: ${Number(v).toLocaleString("vi-VN")}đ = 1 điểm (áp dụng cho giao dịch mới)`)
-          }
-        >
-          <SelectTrigger className="h-8 w-36 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {[5000, 10000, 20000].map((r) => (
-              <SelectItem key={r} value={String(r)}>
-                {r.toLocaleString("vi-VN")}đ = 1 điểm
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span>Tỷ lệ quy đổi</span>
+        <span className="font-semibold tabular">{formatPoints(s.earnRate)}đ = 1 điểm</span>
       </div>
       <div>
         <p className="mb-1 text-sm">Ngưỡng hạng (điểm tích luỹ 12 tháng)</p>
         <ul className="grid grid-cols-2 gap-1.5 text-xs">
-          {TIERS.map((t) => (
+          {tiersFor(s.tierThresholds).map((t) => (
             <li key={t.id} className="flex items-center justify-between rounded-lg bg-muted px-2 py-1.5">
               <span>{tierLabel(t.id)}</span>
               <span className="whitespace-nowrap font-semibold tabular">{t.minPoints === 0 ? "Mặc định" : `≥ ${formatPoints(t.minPoints)}`}</span>
             </li>
           ))}
         </ul>
-        <p className="mt-1 text-[10px] text-muted-foreground">BR-28 · cấu hình chi tiết thuộc UC-08 (giai đoạn sau)</p>
+        <p className="mt-1 text-[10px] text-muted-foreground">
+          {s.pendingTierThresholds ? "Có ngưỡng mới chờ kỳ xét hạng · " : ""}Chỉnh tại trang Quản trị (UC-08)
+        </p>
       </div>
     </div>
   );
@@ -151,6 +138,13 @@ export function ExceptionControls() {
         hint="UC-03 EF-03"
         checked={s.simulateRegisterError}
         onChange={(v) => actions.updateSettings({ simulateRegisterError: v })}
+      />
+      <ToggleRow
+        icon={<ServerCrash className="size-4 text-destructive" />}
+        label="Lần lưu cấu hình tới: lỗi hệ thống"
+        hint="UC-08 EF-04"
+        checked={s.simulateConfigError}
+        onChange={(v) => actions.updateSettings({ simulateConfigError: v })}
       />
     </div>
   );

@@ -45,7 +45,7 @@ import type { Customer, CustomerOffer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
 type LookupState = "idle" | "found" | "notfound" | "candidates" | "guest" | "register";
-/** subtotal − coupon discount = amount paid; points are earned on the amount paid */
+/** subtotal − coupon discount = amount paid; points are earned on the subtotal (before the coupon) */
 interface Bill {
   invoiceId: string;
   subtotal: number;
@@ -100,7 +100,8 @@ export function PosTerminal() {
   // BR-29: discount comes from the content saved when the customer claimed the coupon
   const discount = coupon?.discount ? couponDiscountAmount(coupon.discount, subtotal) : 0;
   const total = subtotal - discount;
-  const estimate = member ? calcEarnedPoints(total, state.settings.earnRate) : null;
+  // Points are earned on the total before the coupon discount
+  const estimate = member ? calcEarnedPoints(subtotal, state.settings.earnRate) : null;
   const canPay = (subtotal > 0 || applied.length > 0) && (!!member || lookup === "guest") && !processing;
   const activeApp = state.customers.find((c) => c.id === state.activeCustomerId);
 
@@ -205,22 +206,22 @@ export function PosTerminal() {
       "UC-01 B3",
       `POS thanh toán thành công hoá đơn #${inv} — ${formatVND(amount)}${discount ? ` (đã giảm ${formatVND(discount)} từ coupon)` : ""}${gifts.length ? ` · trao ${gifts.length} quà voucher` : ""}`,
     );
-    if (!member || amount === 0) {
+    if (!member || subtotal === 0) {
       setResult({ kind: "guest", ...bill, ...(member ? { memberName: member.name } : {}) });
       return;
     }
-    actions.logEvent("UC-01 B4", `POS gửi giao dịch (mã ${member.memberCode}, ${formatVND(amount)}) sang Loyalty`);
+    actions.logEvent("UC-01 B4", `POS gửi giao dịch (mã ${member.memberCode}, tạm tính ${formatVND(subtotal)}) sang Loyalty`);
     if (state.settings.loyaltyOffline) {
       setProcessing({ label: "Đang chờ Loyalty phản hồi…", countdown: LOYALTY_TIMEOUT_MS / 1000 });
       await new Promise((r) => setTimeout(r, LOYALTY_TIMEOUT_MS));
-      actions.queuePurchase({ customerId: member.id, invoiceId: inv, amount });
+      actions.queuePurchase({ customerId: member.id, invoiceId: inv, amount: subtotal, ...(discount ? { discount } : {}) });
       setProcessing(null);
       setResult({ kind: "queued", ...bill, customerName: member.name });
       return;
     }
     setProcessing({ label: "Loyalty đang tính điểm…" });
     await new Promise((r) => setTimeout(r, 700));
-    const outcome = actions.purchase({ customerId: member.id, invoiceId: inv, amount });
+    const outcome = actions.purchase({ customerId: member.id, invoiceId: inv, amount: subtotal, ...(discount ? { discount } : {}) });
     setProcessing(null);
     setResult({ kind: "earned", ...bill, outcome });
   }
@@ -544,9 +545,11 @@ export function PosTerminal() {
                 <span className="text-sm text-pos-foreground/60">Tổng thanh toán</span>
                 <span className="font-display text-xl font-bold tabular">{formatVND(total)}</span>
               </div>
-              {estimate !== null && total > 0 && (
+              {estimate !== null && subtotal > 0 && (
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-pos-foreground/60">Điểm dự kiến ({formatPoints(state.settings.earnRate)}đ = 1 điểm)</span>
+                  <span className="text-pos-foreground/60">
+                    Điểm dự kiến ({formatPoints(state.settings.earnRate)}đ = 1 điểm{discount > 0 ? ", tính trên tạm tính" : ""})
+                  </span>
                   <span className="font-semibold text-accent tabular">+{estimate}</span>
                 </div>
               )}
@@ -639,7 +642,7 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
             <dl className="space-y-1.5 text-sm">
               <Row label="Hoá đơn" value={`#${result.invoiceId}`} />
               <BillRows bill={result} />
-              <Row label="Điểm (làm tròn xuống)" value={`${result.outcome.points} điểm`} />
+              <Row label={result.discount > 0 ? "Điểm (trên tạm tính, làm tròn xuống)" : "Điểm (làm tròn xuống)"} value={`${result.outcome.points} điểm`} />
               {result.outcome.coveredNegative > 0 && <Row label="Bù vào số dư âm" value={`${result.outcome.coveredNegative} điểm`} />}
               <Row label="Số dư mới" value={`${formatPoints(result.outcome.customer.balance)} điểm`} strong />
             </dl>
@@ -681,7 +684,7 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
             </DialogHeader>
             <p className="text-sm text-muted-foreground">
               Hoá đơn #{result.invoiceId} — {formatVND(result.amount)}.{" "}
-              {result.memberName ? `Giá trị thanh toán 0đ nên ${result.memberName} không phát sinh điểm thưởng.` : "Khách lẻ nên không phát sinh điểm thưởng."}
+              {result.memberName ? `Hoá đơn không có sản phẩm mua nên ${result.memberName} không phát sinh điểm thưởng.` : "Khách lẻ nên không phát sinh điểm thưởng."}
             </p>
             {result.offers.length > 0 && (
               <dl className="space-y-1.5 text-sm">
