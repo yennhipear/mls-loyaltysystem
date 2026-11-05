@@ -52,10 +52,10 @@ export interface PointTransaction {
 /** voucher = quà tặng đổi bằng điểm (UC-09); coupon = giảm giá miễn phí, bấm "Lưu" (UC-05) */
 export type OfferKind = "voucher" | "coupon";
 
+/** UC-05 step 3 — "mức giảm (số tiền hoặc %)" */
 export interface CouponDiscount {
   type: "amount" | "percent";
   value: number;
-  minSpend?: number;
 }
 
 /** offers — FR-07, FR-10, FR-16, BR-25 */
@@ -99,7 +99,10 @@ export interface CustomerOffer {
   discount?: CouponDiscount;
   claimedAt: string;
   expiresAt: string;
+  /** UC-10 step 8 / BR-24 — each QR can be used once */
   status: "unused" | "used";
+  usedAt?: string;
+  usedInvoiceId?: string;
 }
 
 export type NotificationKind = "earn" | "redeem" | "save" | "tier" | "welcome" | "delayed";

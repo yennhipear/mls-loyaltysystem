@@ -8,5 +8,6 @@
 - [x] App: "Ưu đãi của tôi", home, points history
 - [x] Admin + demo controls + overview page updated
 - [x] Verify end-to-end in browser
+- [x] Đợt 1 — UC-10: POS quét QR voucher/coupon, tối đa 1 coupon/hoá đơn, đánh dấu Đã dùng, từ chối mã hết hạn/đã dùng/sai, lỗi kết nối
 
 Next (later BRD use cases): UC-04 xem điểm chi tiết, UC-05/09 Admin tạo ưu đãi, UC-06 hết hạn điểm, UC-07 trả hàng, UC-08 cấu hình hạng.

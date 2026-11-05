@@ -1,5 +1,6 @@
 import type {
   AppNotification,
+  CouponDiscount,
   Customer,
   CustomerOffer,
   LoyaltyState,
@@ -525,7 +526,76 @@ export function claimOffer(state: LoyaltyState, customerId: string, offerId: str
   return { ok: true, state: next, claimed };
 }
 
-export function formatDiscount(d: { type: "amount" | "percent"; value: number; minSpend?: number }) {
-  const v = d.type === "percent" ? `Giảm ${d.value}%` : `Giảm ${d.value.toLocaleString("vi-VN")}đ`;
-  return d.minSpend ? `${v} cho hoá đơn từ ${d.minSpend.toLocaleString("vi-VN")}đ` : v;
+export function formatDiscount(d: CouponDiscount) {
+  return d.type === "percent" ? `Giảm ${d.value}%` : `Giảm ${d.value.toLocaleString("vi-VN")}đ`;
+}
+
+// ---------------------------------------------------------------------------
+// UC-10 — Use voucher/coupon at the counter (FR-21, FR-22)
+// ---------------------------------------------------------------------------
+
+/** FR-21 — QR is only shown for offers that are unused and not expired (BR-05). */
+export function isOfferUsable(o: CustomerOffer, now = new Date()): boolean {
+  return o.status === "unused" && now.getTime() <= new Date(o.expiresAt).getTime();
+}
+
+/** Discount a coupon gives on a subtotal, using the content saved at claim time (BR-29). Never more than the subtotal. */
+export function couponDiscountAmount(d: CouponDiscount, subtotal: number): number {
+  const raw = d.type === "percent" ? Math.floor((subtotal * d.value) / 100) : d.value;
+  return Math.max(0, Math.min(subtotal, raw));
+}
+
+export type UseOfferError =
+  | "offline" // EF-03 — Loyalty unreachable, nothing marked used
+  | "not_found"
+  | "used" // EF-01 / BR-24
+  | "expired" // EF-01 / BR-05
+  | "second_coupon"; // EF-02 / BR-22
+
+export type UseOfferResult =
+  | { ok: true; state: LoyaltyState; offer: CustomerOffer }
+  | { ok: false; state: LoyaltyState; reason: UseOfferError; offer?: CustomerOffer };
+
+/**
+ * Steps 4–8: POS sends the scanned code to Loyalty, Loyalty validates it (unused, not expired),
+ * POS applies it and Loyalty marks it "Đã dùng". `appliedIds` = offers already applied to this invoice.
+ */
+export function redeemOfferAtPos(
+  state: LoyaltyState,
+  input: { code: string; invoiceId: string; appliedIds: string[] },
+  now = new Date(),
+): UseOfferResult {
+  const code = input.code.trim().toUpperCase();
+  if (state.settings.loyaltyOffline) {
+    return { ok: false, state: log(state, "UC-10 EF-03", `Quét mã ${code}: Loyalty không phản hồi — ưu đãi chưa bị đánh dấu Đã dùng`, "error", now), reason: "offline" };
+  }
+  const offer = state.customerOffers.find((o) => o.code.toUpperCase() === code);
+  if (!offer) {
+    return { ok: false, state: log(state, "UC-10 EF-01", `Mã ${code} không tồn tại — từ chối`, "warn", now), reason: "not_found" };
+  }
+  if (offer.status === "used") {
+    return { ok: false, state: log(state, "UC-10 EF-01", `Mã ${code} đã dùng (hoá đơn #${offer.usedInvoiceId ?? "?"}) — từ chối (BR-24)`, "warn", now), reason: "used", offer };
+  }
+  if (now.getTime() > new Date(offer.expiresAt).getTime()) {
+    return { ok: false, state: log(state, "UC-10 EF-01", `Mã ${code} đã hết hạn — từ chối (BR-05)`, "warn", now), reason: "expired", offer };
+  }
+  if (offer.kind === "coupon") {
+    const hasCoupon = state.customerOffers.some((o) => input.appliedIds.includes(o.id) && o.kind === "coupon");
+    if (hasCoupon) {
+      return { ok: false, state: log(state, "UC-10 EF-02", `Hoá đơn #${input.invoiceId} đã có 1 coupon — từ chối coupon ${code} (BR-22)`, "warn", now), reason: "second_coupon", offer };
+    }
+  }
+
+  const used: CustomerOffer = { ...offer, status: "used", usedAt: now.toISOString(), usedInvoiceId: input.invoiceId };
+  let next: LoyaltyState = { ...state, customerOffers: state.customerOffers.map((o) => (o.id === offer.id ? used : o)) };
+  next = log(
+    next,
+    offer.kind === "voucher" ? "UC-10 AF-01" : "UC-10 B6-8",
+    offer.kind === "voucher"
+      ? `Hoá đơn #${input.invoiceId}: voucher "${offer.name}" hợp lệ — trao quà ${offer.giftProduct ?? ""}, chuyển Đã dùng`
+      : `Hoá đơn #${input.invoiceId}: coupon "${offer.name}" (${offer.discount ? formatDiscount(offer.discount) : ""}) hợp lệ — áp dụng, chuyển Đã dùng`,
+    "success",
+    now,
+  );
+  return { ok: true, state: next, offer: used };
 }

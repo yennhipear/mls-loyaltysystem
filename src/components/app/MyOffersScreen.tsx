@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Gift, Ticket } from "lucide-react";
+import { CheckCircle2, Gift, Ticket } from "lucide-react";
 
 import { FauxQr, PhoneSheet } from "@/components/app/PhoneSheet";
 import { formatDate, formatPoints } from "@/lib/format";
-import { formatDiscount } from "@/lib/loyalty/engine";
+import { formatDiscount, isOfferUsable } from "@/lib/loyalty/engine";
 import { useActiveCustomer, useLoyalty } from "@/lib/loyalty/store";
 import type { CustomerOffer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,9 @@ export function MyOffersScreen({ onBrowse }: { onBrowse: () => void }) {
   const { state } = useLoyalty();
   const customer = useActiveCustomer();
   const [tab, setTab] = useState<Tab>("unused");
-  const [open, setOpen] = useState<CustomerOffer | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Read live so the sheet flips to "Đã dùng" the moment the cashier scans it (UC-10 step 8)
+  const open = openId ? (state.customerOffers.find((o) => o.id === openId) ?? null) : null;
   const now = Date.now();
 
   const mine = state.customerOffers
@@ -58,7 +60,7 @@ export function MyOffersScreen({ onBrowse }: { onBrowse: () => void }) {
         {list.map((o) => (
           <button
             key={o.id}
-            onClick={() => setOpen(o)}
+            onClick={() => setOpenId(o.id)}
             className={cn("flex w-full overflow-hidden rounded-2xl border border-border bg-card text-left shadow-soft transition hover:border-primary/50", tab === "expired" && "opacity-60")}
           >
             <div className={cn("flex w-20 shrink-0 flex-col items-center justify-center gap-0.5 border-r-2 border-dashed border-border p-2 text-center", o.kind === "voucher" ? "bg-accent/30" : "bg-secondary")}>
@@ -81,19 +83,42 @@ export function MyOffersScreen({ onBrowse }: { onBrowse: () => void }) {
         ))}
       </div>
 
-      <PhoneSheet open={!!open} onClose={() => setOpen(null)}>
+      <PhoneSheet open={!!open} onClose={() => setOpenId(null)}>
         {open && (
           <div className="space-y-3 text-center">
             <p className="text-xs uppercase tracking-wider text-muted-foreground">{open.kind === "voucher" ? "Voucher quà tặng" : "Coupon giảm giá"}</p>
             <h3 className="font-display text-xl font-bold">{open.name}</h3>
             <p className="text-sm text-muted-foreground">{open.kind === "voucher" ? `Nhận: ${open.giftProduct}` : open.discount && formatDiscount(open.discount)}</p>
-            <div className="mx-auto w-fit rounded-2xl border border-border bg-background p-3">
-              <FauxQr value={open.code} className="size-40" />
-            </div>
-            <p className="font-mono text-lg font-bold tracking-widest">{open.code}</p>
-            <p className="text-xs text-muted-foreground">
-              Đưa mã này cho nhân viên khi thanh toán · HSD {formatDate(open.expiresAt)} · nhận ngày {formatDate(open.claimedAt)}
-            </p>
+            {isOfferUsable(open, new Date(now)) ? (
+              <>
+                <div className="mx-auto w-fit rounded-2xl border border-border bg-background p-3">
+                  <FauxQr value={open.code} className="size-40" />
+                </div>
+                <p className="font-mono text-lg font-bold tracking-widest">{open.code}</p>
+                <p className="text-xs text-muted-foreground">
+                  Đưa mã này cho nhân viên quét khi thanh toán · HSD {formatDate(open.expiresAt)} · nhận ngày {formatDate(open.claimedAt)}
+                </p>
+              </>
+            ) : (
+              // FR-21 — used or expired offers do not show a QR
+              <div className="rounded-2xl bg-muted p-5 text-sm">
+                {open.status === "used" ? (
+                  <>
+                    <CheckCircle2 className="mx-auto mb-2 size-8 text-success" />
+                    <p className="font-semibold">Đã dùng</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {open.usedAt ? `Ngày ${formatDate(open.usedAt)}` : ""}
+                      {open.usedInvoiceId ? ` · hoá đơn #${open.usedInvoiceId}` : ""}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-semibold">Hết hạn</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Ưu đãi hết hạn ngày {formatDate(open.expiresAt)} — không còn dùng được.</p>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         )}
       </PhoneSheet>

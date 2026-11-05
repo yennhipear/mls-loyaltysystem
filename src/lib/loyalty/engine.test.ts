@@ -4,9 +4,11 @@ import {
   applyPurchase,
   calcEarnedPoints,
   claimOffer,
+  couponDiscountAmount,
   listOffers,
   offerAvailability,
   queuePurchase,
+  redeemOfferAtPos,
   registerMember,
   syncQueue,
   tierForPoints,
@@ -176,6 +178,71 @@ describe("UC-02 offers", () => {
     expect(!res.ok && res.reason).toBe("system_error");
     expect(cus(res.state, "c1").balance).toBe(1450);
     expect(offer(res.state, "o1").stock).toBe(40);
-    expect(res.state.customerOffers).toHaveLength(1);
+    expect(res.state.customerOffers).toHaveLength(seed().customerOffers.length);
+  });
+});
+
+describe("UC-10 use offers at the counter", () => {
+  const co = (s: LoyaltyState, code: string) => s.customerOffers.find((o) => o.code === code)!;
+
+  it("Main flow: valid coupon is applied and becomes Đã dùng", () => {
+    const res = redeemOfferAtPos(seed(), { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    expect(res.ok).toBe(true);
+    expect(co(res.state, "MLS-CPN30KVY").status).toBe("used");
+    expect(co(res.state, "MLS-CPN30KVY").usedInvoiceId).toBe("B1");
+  });
+
+  it("BR-24: a QR code can only be used once", () => {
+    const first = redeemOfferAtPos(seed(), { code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [] }, NOW);
+    const second = redeemOfferAtPos(first.state, { code: "MLS-7KQ2X9PA", invoiceId: "B2", appliedIds: [] }, NOW);
+    expect(!second.ok && second.reason).toBe("used");
+  });
+
+  it("BR-05 / EF-01: expired offer is rejected and stays unused", () => {
+    const res = redeemOfferAtPos(seed(), { code: "MLS-HETHAN01", invoiceId: "B1", appliedIds: [] }, NOW);
+    expect(!res.ok && res.reason).toBe("expired");
+    expect(co(res.state, "MLS-HETHAN01").status).toBe("unused");
+  });
+
+  it("BR-22 / EF-02: a second coupon on the same invoice is rejected", () => {
+    const first = claimOffer(seed(), "c1", "o8", NOW, "MLS-SECOND01");
+    if (!first.ok) throw new Error("expected save");
+    const applied = redeemOfferAtPos(first.state, { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    if (!applied.ok) throw new Error("expected apply");
+    const res = redeemOfferAtPos(applied.state, { code: "MLS-SECOND01", invoiceId: "B1", appliedIds: [applied.offer.id] }, NOW);
+    expect(!res.ok && res.reason).toBe("second_coupon");
+    expect(co(res.state, "MLS-SECOND01").status).toBe("unused");
+  });
+
+  it("A gift voucher can be used on an invoice that already has a coupon", () => {
+    const applied = redeemOfferAtPos(seed(), { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    if (!applied.ok) throw new Error("expected apply");
+    const res = redeemOfferAtPos(applied.state, { code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [applied.offer.id] }, NOW);
+    expect(res.ok).toBe(true);
+  });
+
+  it("EF-03: Loyalty unreachable → offer is not marked used", () => {
+    const s = seed();
+    s.settings.loyaltyOffline = true;
+    const res = redeemOfferAtPos(s, { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    expect(!res.ok && res.reason).toBe("offline");
+    expect(co(res.state, "MLS-CPN30KVY").status).toBe("unused");
+  });
+
+  it("Unknown code is rejected", () => {
+    const res = redeemOfferAtPos(seed(), { code: "MLS-KHONGCO", invoiceId: "B1", appliedIds: [] }, NOW);
+    expect(!res.ok && res.reason).toBe("not_found");
+  });
+
+  it("Coupon discount: 20% of 500.000đ = 100.000đ; fixed amount never exceeds the invoice", () => {
+    expect(couponDiscountAmount({ type: "percent", value: 20 }, 500000)).toBe(100000);
+    expect(couponDiscountAmount({ type: "amount", value: 30000 }, 20000)).toBe(20000);
+  });
+
+  it("BR-29: the discount saved at claim time is used even if Admin edits the offer later", () => {
+    const s = seed();
+    s.offers = s.offers.map((o) => (o.id === "o10" ? { ...o, discount: { type: "amount", value: 99000 } } : o));
+    const res = redeemOfferAtPos(s, { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    expect(res.ok && res.offer.discount?.value).toBe(30000);
   });
 });

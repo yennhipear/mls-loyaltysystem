@@ -105,7 +105,7 @@ export function ExceptionControls() {
       <ToggleRow
         icon={<CloudOff className="size-4 text-destructive" />}
         label="Loyalty mất kết nối"
-        hint="UC-01 EF-01"
+        hint="UC-01 EF-01 · UC-10 EF-03 (quét ưu đãi báo lỗi kết nối)"
         checked={s.loyaltyOffline}
         onChange={(v) => actions.updateSettings({ loyaltyOffline: v }, "UC-01 EF-01", v ? "Mô phỏng Hệ thống Loyalty không phản hồi" : "Loyalty trực tuyến")}
       />
