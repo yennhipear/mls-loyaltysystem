@@ -8,10 +8,10 @@ import { useActiveCustomer, useLoyalty } from "@/lib/loyalty/store";
 import type { PointTxType } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
-const TX_ICON: Record<PointTxType, string> = { earn: "MH", redeem: "QT", bonus: "VIP", reversal: "TH" };
+const TX_ICON: Record<PointTxType, string> = { earn: "MH", redeem: "QT", reversal: "TH" };
 type Filter = "all" | "plus" | "minus";
 
-/** Wireframe 9.1 — Điểm thưởng của tôi (FR-03, UC-04) */
+/** Wireframe 9.1 — Điểm thưởng của tôi (FR-03) */
 export function RewardsScreen({ onRedeem }: { onRedeem: () => void }) {
   const { state } = useLoyalty();
   const customer = useActiveCustomer();
@@ -27,7 +27,7 @@ export function RewardsScreen({ onRedeem }: { onRedeem: () => void }) {
     <div className="space-y-4 p-4">
       <MemberCard customer={customer} />
       <Button variant="brand" size="xl" className="w-full" onClick={onRedeem}>
-        Đổi điểm ngay <ArrowRight />
+        Xem ưu đãi <ArrowRight />
       </Button>
 
       {pending.length > 0 && (
@@ -73,7 +73,6 @@ export function RewardsScreen({ onRedeem }: { onRedeem: () => void }) {
                 <p className="truncate text-sm font-medium">{t.title}</p>
                 <p className="text-xs text-muted-foreground">
                   {formatDate(t.createdAt)}
-                  {t.multiplier && t.multiplier > 1 ? " · x2 VIP" : ""}
                   {t.delayed ? " · cộng bù" : ""}
                 </p>
               </div>
