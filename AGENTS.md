@@ -12,4 +12,5 @@
 ## Project rules
 - Loyalty business logic lives as pure functions in `src/lib/loyalty/engine.ts` (tested in `engine.test.ts`); UI only calls store actions — keeps rules testable and portable to a real backend.
 - Prototype state is a client-side store (`src/lib/loyalty/store.tsx`) persisted to localStorage, seeded from `seed.ts`; types in `types.ts` mirror future DB tables — swap the store for a backend without touching screens.
+- `useLoyalty` hydrates from the store's initial seed snapshot (`getServerSnapshot`) — lazy route chunks hydrate after localStorage loads, so reading live state during hydration causes mismatches.
 - Each actor has its own page (`/app` customer, `/pos` cashier, `/admin` back-office) plus `/` combining them for presentations; `LoyaltyProvider` wraps the root `<Outlet />` and the store syncs across tabs via the `storage` event — so pages opened side by side show cross-actor flows live.

@@ -86,7 +86,7 @@ export function ProgramSettings() {
           {TIERS.map((t) => (
             <li key={t.id} className="flex items-center justify-between rounded-lg bg-muted px-2 py-1.5">
               <span>{tierLabel(t.id)}</span>
-              <span className="font-semibold tabular">{t.minPoints === 0 ? "Mặc định" : `≥ ${formatPoints(t.minPoints)}`}</span>
+              <span className="whitespace-nowrap font-semibold tabular">{t.minPoints === 0 ? "Mặc định" : `≥ ${formatPoints(t.minPoints)}`}</span>
             </li>
           ))}
         </ul>

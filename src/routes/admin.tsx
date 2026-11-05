@@ -162,7 +162,7 @@ function StockChip({ offer }: { offer: Offer }) {
   return (
     <span
       className={cn(
-        "rounded-full px-2 py-0.5 text-[11px] font-semibold tabular",
+        "whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold tabular",
         s === null ? "bg-muted text-muted-foreground" : s === 0 ? "bg-destructive/15 text-destructive" : s <= 6 ? "bg-warning/20 text-warning-foreground" : "bg-secondary text-secondary-foreground",
       )}
     >
