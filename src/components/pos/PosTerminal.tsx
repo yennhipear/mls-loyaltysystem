@@ -3,6 +3,7 @@ import {
   CakeSlice,
   CheckCircle2,
   CloudOff,
+  Gift,
   Loader2,
   Minus,
   Pencil,
@@ -12,12 +13,14 @@ import {
   Search,
   ShieldCheck,
   ShoppingBag,
+  Ticket,
   UserPlus,
   UserRound,
   X,
 } from "lucide-react";
 
 import { FauxQr } from "@/components/app/PhoneSheet";
+import { ScanOfferDialog } from "@/components/pos/ScanOfferDialog";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,7 +28,9 @@ import { Input } from "@/components/ui/input";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
 import {
   calcEarnedPoints,
+  couponDiscountAmount,
   findCustomer,
+  formatDiscount,
   LOYALTY_TIMEOUT_MS,
   maskPhone,
   normalizePhone,
@@ -36,14 +41,22 @@ import {
 } from "@/lib/loyalty/engine";
 import { PRODUCTS } from "@/lib/loyalty/seed";
 import { useLoyalty } from "@/lib/loyalty/store";
-import type { Customer } from "@/lib/loyalty/types";
+import type { Customer, CustomerOffer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
 type LookupState = "idle" | "found" | "notfound" | "candidates" | "guest" | "register";
+/** subtotal − coupon discount = amount paid; points are earned on the amount paid */
+interface Bill {
+  invoiceId: string;
+  subtotal: number;
+  discount: number;
+  amount: number;
+  offers: CustomerOffer[];
+}
 type Result =
-  | { kind: "earned"; invoiceId: string; amount: number; outcome: EarnOutcome }
-  | { kind: "queued"; invoiceId: string; amount: number; customerName: string }
-  | { kind: "guest"; invoiceId: string; amount: number };
+  | (Bill & { kind: "earned"; outcome: EarnOutcome })
+  | (Bill & { kind: "queued"; customerName: string })
+  | (Bill & { kind: "guest"; memberName?: string });
 
 const STEPS = ["Nhận diện KH", "Giỏ hàng", "Thanh toán", "Cộng điểm"];
 
@@ -76,14 +89,22 @@ export function PosTerminal() {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [processing, setProcessing] = useState<null | { label: string; countdown?: number }>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const [applied, setApplied] = useState<CustomerOffer[]>([]);
+  const [scanOpen, setScanOpen] = useState(false);
 
   const member = memberId ? state.customers.find((c) => c.id === memberId) ?? null : null;
   const lines = PRODUCTS.filter((p) => cart[p.id]).map((p) => ({ ...p, qty: cart[p.id] ?? 0 }));
-  const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
+  const coupon = applied.find((o) => o.kind === "coupon");
+  const gifts = applied.filter((o) => o.kind === "voucher");
+  // BR-29: discount comes from the content saved when the customer claimed the coupon
+  const discount = coupon?.discount ? couponDiscountAmount(coupon.discount, subtotal) : 0;
+  const total = subtotal - discount;
   const estimate = member ? calcEarnedPoints(total, state.settings.earnRate) : null;
+  const canPay = (subtotal > 0 || applied.length > 0) && (!!member || lookup === "guest") && !processing;
   const activeApp = state.customers.find((c) => c.id === state.activeCustomerId);
 
-  const step = result ? 3 : processing ? 2 : lines.length > 0 && (member || lookup === "guest") ? 2 : member || lookup === "guest" ? 1 : 0;
+  const step = result ? 3 : processing ? 2 : (lines.length > 0 || applied.length > 0) && (member || lookup === "guest") ? 2 : member || lookup === "guest" ? 1 : 0;
 
   const invoiceId = useMemo(
     () => `A${1400 + state.transactions.filter((t) => t.invoiceId).length + state.queue.length}`,
@@ -179,9 +200,13 @@ export function PosTerminal() {
   async function pay() {
     const amount = total;
     const inv = invoiceId;
-    actions.logEvent("UC-01 B3", `POS thanh toán thành công hoá đơn #${inv} — ${formatVND(amount)}`);
-    if (!member) {
-      setResult({ kind: "guest", invoiceId: inv, amount });
+    const bill: Bill = { invoiceId: inv, subtotal, discount, amount, offers: applied };
+    actions.logEvent(
+      "UC-01 B3",
+      `POS thanh toán thành công hoá đơn #${inv} — ${formatVND(amount)}${discount ? ` (đã giảm ${formatVND(discount)} từ coupon)` : ""}${gifts.length ? ` · trao ${gifts.length} quà voucher` : ""}`,
+    );
+    if (!member || amount === 0) {
+      setResult({ kind: "guest", ...bill, ...(member ? { memberName: member.name } : {}) });
       return;
     }
     actions.logEvent("UC-01 B4", `POS gửi giao dịch (mã ${member.memberCode}, ${formatVND(amount)}) sang Loyalty`);
@@ -190,19 +215,20 @@ export function PosTerminal() {
       await new Promise((r) => setTimeout(r, LOYALTY_TIMEOUT_MS));
       actions.queuePurchase({ customerId: member.id, invoiceId: inv, amount });
       setProcessing(null);
-      setResult({ kind: "queued", invoiceId: inv, amount, customerName: member.name });
+      setResult({ kind: "queued", ...bill, customerName: member.name });
       return;
     }
     setProcessing({ label: "Loyalty đang tính điểm…" });
     await new Promise((r) => setTimeout(r, 700));
     const outcome = actions.purchase({ customerId: member.id, invoiceId: inv, amount });
     setProcessing(null);
-    setResult({ kind: "earned", invoiceId: inv, amount, outcome });
+    setResult({ kind: "earned", ...bill, outcome });
   }
 
   function newTransaction() {
     setResult(null);
     setCart({});
+    setApplied([]);
     clearMember();
   }
 
@@ -481,7 +507,39 @@ export function PosTerminal() {
                 </div>
               ))}
             </div>
+            {/* UC-10 — offers applied to this invoice */}
+            <div className="mt-3 space-y-1.5 border-t border-pos-border pt-3">
+              {applied.map((o) => (
+                <div key={o.id} className="flex items-center gap-2 rounded-lg bg-pos px-2 py-1.5 text-sm">
+                  {o.kind === "voucher" ? <Gift className="size-4 shrink-0 text-accent" /> : <Ticket className="size-4 shrink-0 text-accent" />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{o.kind === "voucher" ? `Quà tặng: ${o.giftProduct ?? o.name}` : `Coupon: ${o.name}`}</span>
+                    <span className="block truncate text-[11px] text-pos-foreground/50">
+                      {o.code}
+                      {o.kind === "coupon" && o.discount ? ` · ${formatDiscount(o.discount)}` : " · trao quà cho khách"}
+                      {o.customerId !== member?.id ? ` · của ${state.customers.find((c) => c.id === o.customerId)?.name ?? "khách khác"}` : ""}
+                    </span>
+                  </span>
+                  <span className="shrink-0 tabular text-pos-foreground/80">{o.kind === "coupon" ? `−${formatVND(discount)}` : "0đ"}</span>
+                </div>
+              ))}
+              <Button size="sm" variant="pos" className="w-full" onClick={() => setScanOpen(true)} disabled={!!result || !!processing}>
+                <QrCode /> Quét QR voucher / coupon
+              </Button>
+            </div>
             <div className="mt-3 space-y-1 border-t border-pos-border pt-3">
+              {discount > 0 && (
+                <>
+                  <div className="flex justify-between text-sm text-pos-foreground/60">
+                    <span>Tạm tính</span>
+                    <span className="tabular">{formatVND(subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm text-pos-foreground/60">
+                    <span>Giảm giá coupon</span>
+                    <span className="tabular text-accent">−{formatVND(discount)}</span>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between">
                 <span className="text-sm text-pos-foreground/60">Tổng thanh toán</span>
                 <span className="font-display text-xl font-bold tabular">{formatVND(total)}</span>
@@ -493,7 +551,7 @@ export function PosTerminal() {
                 </div>
               )}
             </div>
-            <Button variant="posAccent" size="xl" className="mt-3 w-full" disabled={total === 0 || (!member && lookup !== "guest") || !!processing} onClick={pay}>
+            <Button variant="posAccent" size="xl" className="mt-3 w-full" disabled={!canPay} onClick={pay}>
               {processing ? (
                 <>
                   <Loader2 className="animate-spin" />
@@ -506,7 +564,7 @@ export function PosTerminal() {
                 </>
               )}
             </Button>
-            {!member && lookup !== "guest" && total > 0 && (
+            {!member && lookup !== "guest" && (subtotal > 0 || applied.length > 0) && (
               <p className="mt-2 text-center text-[11px] text-pos-foreground/50">Nhận diện khách hàng hoặc chọn “Khách lẻ” để thanh toán</p>
             )}
           </div>
@@ -515,6 +573,13 @@ export function PosTerminal() {
 
       <RegisteredDialog customer={registered} onClose={() => setRegistered(null)} />
       <PosResultDialog result={result} onClose={newTransaction} />
+      <ScanOfferDialog
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        invoiceId={invoiceId}
+        applied={applied}
+        onApplied={(o) => setApplied((a) => [...a, o])}
+      />
     </div>
   );
 }
@@ -573,7 +638,7 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
             </div>
             <dl className="space-y-1.5 text-sm">
               <Row label="Hoá đơn" value={`#${result.invoiceId}`} />
-              <Row label="Giá trị" value={formatVND(result.amount)} />
+              <BillRows bill={result} />
               <Row label="Điểm (làm tròn xuống)" value={`${result.outcome.points} điểm`} />
               {result.outcome.coveredNegative > 0 && <Row label="Bù vào số dư âm" value={`${result.outcome.coveredNegative} điểm`} />}
               <Row label="Số dư mới" value={`${formatPoints(result.outcome.customer.balance)} điểm`} strong />
@@ -597,6 +662,11 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
               Hệ thống Loyalty không phản hồi sau 3 giây. Giao dịch bán hàng <b className="text-foreground">vẫn hoàn tất</b>; hoá đơn #{result.invoiceId} (
               {formatVND(result.amount)}) của {result.customerName} đã vào hàng đợi và sẽ được cộng điểm bù khi Loyalty hoạt động lại.
             </p>
+            {result.offers.length > 0 && (
+              <dl className="space-y-1.5 text-sm">
+                <BillRows bill={result} />
+              </dl>
+            )}
             <div className="rounded-xl border border-dashed border-warning bg-warning/15 p-3 text-xs text-warning-foreground">
               Dùng nút “Khôi phục & đồng bộ” ở trang Quản trị để mô phỏng Loyalty hoạt động trở lại.
             </div>
@@ -610,8 +680,14 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
               </DialogTitle>
             </DialogHeader>
             <p className="text-sm text-muted-foreground">
-              Hoá đơn #{result.invoiceId} — {formatVND(result.amount)}. Khách lẻ nên không phát sinh điểm thưởng.
+              Hoá đơn #{result.invoiceId} — {formatVND(result.amount)}.{" "}
+              {result.memberName ? `Giá trị thanh toán 0đ nên ${result.memberName} không phát sinh điểm thưởng.` : "Khách lẻ nên không phát sinh điểm thưởng."}
             </p>
+            {result.offers.length > 0 && (
+              <dl className="space-y-1.5 text-sm">
+                <BillRows bill={result} />
+              </dl>
+            )}
           </>
         )}
         <Button onClick={onClose} className="w-full">
@@ -619,6 +695,22 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
         </Button>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function BillRows({ bill }: { bill: Bill }) {
+  const coupon = bill.offers.find((o) => o.kind === "coupon");
+  const gifts = bill.offers.filter((o) => o.kind === "voucher");
+  return (
+    <>
+      {bill.discount > 0 && <Row label="Tạm tính" value={formatVND(bill.subtotal)} />}
+      {coupon && <Row label={`Coupon ${coupon.name}`} value={`−${formatVND(bill.discount)}`} />}
+      <Row label="Khách thanh toán" value={formatVND(bill.amount)} />
+      {gifts.map((g) => (
+        <Row key={g.id} label="Trao quà (voucher)" value={g.giftProduct ?? g.name} />
+      ))}
+      {bill.offers.length > 0 && <p className="text-xs text-muted-foreground">Ưu đãi đã chuyển “Đã dùng” trong app của khách.</p>}
+    </>
   );
 }
 
