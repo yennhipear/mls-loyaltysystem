@@ -244,6 +244,7 @@ export function PointsTierConfig() {
                 variant="outline"
                 onClick={() => {
                   const n = actions.runTierReview();
+                  setThMsg(null);
                   toast.success(`Kỳ xét hạng hoàn tất — ${n} khách đổi hạng`);
                 }}
               >
