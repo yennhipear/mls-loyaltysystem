@@ -9,15 +9,24 @@ import type {
   SystemLogEntry,
   Tier,
   TierId,
+  TierThresholds,
 } from "./types";
 
-/** BR-27 / BR-28 — default thresholds (points earned in the last 12 months). */
-export const TIERS: Tier[] = [
-  { id: "member", name: "Thành viên", minPoints: 0 },
-  { id: "silver", name: "Bạc", minPoints: 200 },
-  { id: "gold", name: "Vàng", minPoints: 600 },
-  { id: "vip", name: "Kim cương", minPoints: 2000 },
-];
+/** BR-28 — default thresholds (points earned in the last 12 months). Admin can change them (UC-08). */
+export const DEFAULT_THRESHOLDS: TierThresholds = { silver: 200, gold: 600, vip: 2000 };
+
+/** BR-27 — tier ladder for the given thresholds */
+export function tiersFor(th: TierThresholds = DEFAULT_THRESHOLDS): Tier[] {
+  return [
+    { id: "member", name: "Thành viên", minPoints: 0 },
+    { id: "silver", name: "Bạc", minPoints: th.silver },
+    { id: "gold", name: "Vàng", minPoints: th.gold },
+    { id: "vip", name: "Kim cương", minPoints: th.vip },
+  ];
+}
+
+export const TIERS: Tier[] = tiersFor(DEFAULT_THRESHOLDS);
+const tierRank = (id: TierId) => TIERS.findIndex((t) => t.id === id);
 
 export const LOYALTY_TIMEOUT_MS = 3000; // UC-01 EF-01
 const VN_OFFSET_MS = 7 * 3600_000; // Asia/Ho_Chi_Minh, no DST
@@ -37,24 +46,28 @@ export function tierLabel(id: TierId): string {
   return id === "vip" ? "Kim cương (VIP)" : tierName(id);
 }
 
-export function tierForPoints(earned12m: number): TierId {
+export function tierForPoints(earned12m: number, th: TierThresholds = DEFAULT_THRESHOLDS): TierId {
   let current: TierId = "member";
-  for (const t of TIERS) if (earned12m >= t.minPoints) current = t.id;
+  for (const t of tiersFor(th)) if (earned12m >= t.minPoints) current = t.id;
   return current;
 }
 
-export function tierProgress(earned12m: number) {
-  const currentId = tierForPoints(earned12m);
-  const idx = TIERS.findIndex((t) => t.id === currentId);
-  const current = TIERS[idx]!;
-  const next = TIERS[idx + 1];
+/** Progress from the customer's current tier to the next one (current tier is kept until review — BR-13/BR-18). */
+export function tierProgress(tier: TierId, earned12m: number, th: TierThresholds = DEFAULT_THRESHOLDS) {
+  const tiers = tiersFor(th);
+  const idx = tierRank(tier);
+  const current = tiers[idx]!;
+  const next = tiers[idx + 1];
   if (!next) return { current, next: null, remaining: 0, percent: 100 };
   const span = next.minPoints - current.minPoints;
-  const percent = Math.min(100, Math.max(0, ((earned12m - current.minPoints) / span) * 100));
-  return { current, next, remaining: next.minPoints - earned12m, percent };
+  const percent = span > 0 ? Math.min(100, Math.max(0, ((earned12m - current.minPoints) / span) * 100)) : 100;
+  return { current, next, remaining: Math.max(0, next.minPoints - earned12m), percent };
 }
 
-/** BR-01 (floor), FR-02 (configurable rate). BR-02 (VIP x2) has been removed from the BRD. */
+/**
+ * BR-01 (floor), FR-02 (configurable rate). BR-02 (VIP x2) has been removed from the BRD.
+ * `amount` is the invoice total BEFORE any coupon discount (decision confirmed by the user).
+ */
 export function calcEarnedPoints(amount: number, rate: number): number {
   return Math.floor(amount / rate);
 }
@@ -142,8 +155,8 @@ export function isBirthdayMonth(customer: Customer, now: Date): boolean {
 // State helpers
 // ---------------------------------------------------------------------------
 
-function log(state: LoyaltyState, ref: string, message: string, level: SystemLogEntry["level"] = "info", now = new Date()): LoyaltyState {
-  const entry: SystemLogEntry = { id: uid("log"), at: now.toISOString(), ref, message, level };
+function log(state: LoyaltyState, ref: string, message: string, level: SystemLogEntry["level"] = "info", now = new Date(), actor?: string): LoyaltyState {
+  const entry: SystemLogEntry = { id: uid("log"), at: now.toISOString(), ref, message, level, ...(actor ? { actor } : {}) };
   return { ...state, log: [entry, ...state.log].slice(0, 80) };
 }
 
@@ -255,18 +268,19 @@ export interface EarnOutcome {
 
 export function applyPurchase(
   state: LoyaltyState,
-  input: { customerId: string; invoiceId: string; amount: number; delayed?: boolean },
+  input: { customerId: string; invoiceId: string; amount: number; discount?: number; delayed?: boolean },
   now = new Date(),
 ): { state: LoyaltyState; outcome: EarnOutcome } {
   const customer = state.customers.find((c) => c.id === input.customerId);
   if (!customer) throw new Error("Customer not found");
-  const { earnRate } = state.settings;
+  const { earnRate, tierThresholds } = state.settings;
+  // Points on the total before the coupon discount
   const points = calcEarnedPoints(input.amount, earnRate);
   const coveredNegative = customer.balance < 0 ? Math.min(points, -customer.balance) : 0;
 
   const earned12m = customer.earned12m + points;
-  const newTier = tierForPoints(earned12m);
-  const upgraded = TIERS.findIndex((t) => t.id === newTier) > TIERS.findIndex((t) => t.id === customer.tier);
+  const newTier = tierForPoints(earned12m, tierThresholds);
+  const upgraded = tierRank(newTier) > tierRank(customer.tier);
   const updated: Customer = {
     ...customer,
     balance: customer.balance + points,
@@ -283,6 +297,7 @@ export function applyPurchase(
     invoiceId: input.invoiceId,
     amount: input.amount,
     rate: earnRate,
+    ...(input.discount ? { discount: input.discount } : {}),
     ...(input.delayed ? { delayed: true } : {}),
     createdAt: now.toISOString(),
   };
@@ -305,7 +320,7 @@ export function applyPurchase(
   next = log(
     next,
     input.delayed ? "UC-01 EF-01" : "UC-01 B5-6",
-    `${customer.memberCode}: ${input.amount.toLocaleString("vi-VN")}đ ÷ ${earnRate.toLocaleString("vi-VN")} = +${points} điểm${coveredNegative ? ` (bù âm ${coveredNegative})` : ""}`,
+    `${customer.memberCode}: ${input.amount.toLocaleString("vi-VN")}đ${input.discount ? ` (trước coupon −${input.discount.toLocaleString("vi-VN")}đ)` : ""} ÷ ${earnRate.toLocaleString("vi-VN")} = +${points} điểm${coveredNegative ? ` (bù âm ${coveredNegative})` : ""}`,
     "success",
     now,
   );
@@ -328,7 +343,7 @@ export function applyPurchase(
 }
 
 /** UC-01 EF-01 — store purchase in retry queue when Loyalty is unreachable. */
-export function queuePurchase(state: LoyaltyState, input: { customerId: string; invoiceId: string; amount: number }, now = new Date()): LoyaltyState {
+export function queuePurchase(state: LoyaltyState, input: { customerId: string; invoiceId: string; amount: number; discount?: number }, now = new Date()): LoyaltyState {
   const next: LoyaltyState = {
     ...state,
     queue: [...state.queue, { id: uid("q"), ...input, createdAt: now.toISOString() }],
@@ -339,7 +354,7 @@ export function queuePurchase(state: LoyaltyState, input: { customerId: string; 
 export function syncQueue(state: LoyaltyState, now = new Date()): { state: LoyaltyState; synced: number } {
   let next: LoyaltyState = { ...state, queue: [] };
   for (const q of state.queue) {
-    next = applyPurchase(next, { customerId: q.customerId, invoiceId: q.invoiceId, amount: q.amount, delayed: true }, now).state;
+    next = applyPurchase(next, { customerId: q.customerId, invoiceId: q.invoiceId, amount: q.amount, ...(q.discount ? { discount: q.discount } : {}), delayed: true }, now).state;
   }
   return { state: next, synced: state.queue.length };
 }
@@ -598,4 +613,125 @@ export function redeemOfferAtPos(
     now,
   );
   return { ok: true, state: next, offer: used };
+}
+
+// ---------------------------------------------------------------------------
+// UC-08 — Configure earn rate and tier thresholds
+// ---------------------------------------------------------------------------
+
+export type ConfigError =
+  | "invalid" // EF-01 — value ≤ 0 (or not a whole number)
+  | "not_increasing" // EF-02 / BR-19
+  | "conflict" // EF-03 — another Admin saved first
+  | "system_error"; // EF-04 — old config kept
+
+export type ConfigResult = { ok: true; state: LoyaltyState } | { ok: false; state: LoyaltyState; reason: ConfigError };
+
+const isPositiveInt = (n: number) => Number.isInteger(n) && n > 0;
+
+/** Main flow step 3 / EF-01 */
+export function validateEarnRate(rate: number): ConfigError | null {
+  return isPositiveInt(rate) ? null : "invalid";
+}
+
+/** EF-01 / EF-02 / BR-19 — Thành viên (0) < Bạc < Vàng < Kim cương */
+export function validateThresholds(th: TierThresholds): ConfigError | null {
+  if (![th.silver, th.gold, th.vip].every(isPositiveInt)) return "invalid";
+  if (!(th.silver < th.gold && th.gold < th.vip)) return "not_increasing";
+  return null;
+}
+
+/** AF-01 step 2 — who would move up / down if these thresholds were applied at the next review */
+export function previewTierChanges(state: LoyaltyState, th: TierThresholds) {
+  const up: { customer: Customer; to: TierId }[] = [];
+  const down: { customer: Customer; to: TierId }[] = [];
+  let same = 0;
+  for (const c of state.customers) {
+    const to = tierForPoints(c.earned12m, th);
+    if (tierRank(to) > tierRank(c.tier)) up.push({ customer: c, to });
+    else if (tierRank(to) < tierRank(c.tier)) down.push({ customer: c, to });
+    else same += 1;
+  }
+  return { up, down, same };
+}
+
+function guardConfig(state: LoyaltyState, baseVersion: number, ref: string, actor: string, now: Date): ConfigResult | null {
+  if (baseVersion !== state.settings.configVersion) {
+    return { ok: false, state: log(state, `${ref} EF-03`, "Cấu hình đã được Admin khác thay đổi — từ chối lưu, yêu cầu tải lại", "warn", now, actor), reason: "conflict" };
+  }
+  if (state.settings.simulateConfigError) {
+    const next = { ...state, settings: { ...state.settings, simulateConfigError: false } };
+    return { ok: false, state: log(next, `${ref} EF-04`, "Lỗi hệ thống khi lưu cấu hình — giữ nguyên cấu hình cũ", "error", now, actor), reason: "system_error" };
+  }
+  return null;
+}
+
+/** Main flow — new rate applies to transactions after saving; old transactions keep their rate (FR-02, BR-15). */
+export function saveEarnRate(state: LoyaltyState, input: { rate: number; baseVersion: number; actor: string }, now = new Date()): ConfigResult {
+  const invalid = validateEarnRate(input.rate);
+  if (invalid) return { ok: false, state: log(state, "UC-08 EF-01", `Tỷ lệ quy đổi ${input.rate} không hợp lệ — từ chối lưu`, "warn", now, input.actor), reason: invalid };
+  const blocked = guardConfig(state, input.baseVersion, "UC-08", input.actor, now);
+  if (blocked) return blocked;
+  const old = state.settings.earnRate;
+  const next: LoyaltyState = { ...state, settings: { ...state.settings, earnRate: input.rate, configVersion: state.settings.configVersion + 1 } };
+  return {
+    ok: true,
+    state: log(next, "UC-08 · BR-17", `Đổi tỷ lệ quy đổi ${old.toLocaleString("vi-VN")}đ → ${input.rate.toLocaleString("vi-VN")}đ = 1 điểm (áp dụng cho giao dịch mới)`, "success", now, input.actor),
+  };
+}
+
+/** AF-01 — thresholds are saved as pending and take effect at the next tier review (FR-17, BR-18). */
+export function saveTierThresholds(state: LoyaltyState, input: { thresholds: TierThresholds; baseVersion: number; actor: string }, now = new Date()): ConfigResult {
+  const th = input.thresholds;
+  const invalid = validateThresholds(th);
+  if (invalid) {
+    const msg = invalid === "invalid" ? "Ngưỡng hạng phải lớn hơn 0 — từ chối lưu" : "Ngưỡng không tăng dần (Bạc < Vàng < Kim cương) — từ chối lưu";
+    return { ok: false, state: log(state, invalid === "invalid" ? "UC-08 EF-01" : "UC-08 EF-02", msg, "warn", now, input.actor), reason: invalid };
+  }
+  const blocked = guardConfig(state, input.baseVersion, "UC-08", input.actor, now);
+  if (blocked) return blocked;
+  const next: LoyaltyState = { ...state, settings: { ...state.settings, pendingTierThresholds: { ...th }, configVersion: state.settings.configVersion + 1 } };
+  return {
+    ok: true,
+    state: log(next, "UC-08 AF-01 · BR-17", `Lưu ngưỡng hạng mới Bạc ${th.silver} / Vàng ${th.gold} / Kim cương ${th.vip} — áp dụng từ kỳ xét hạng kế tiếp`, "success", now, input.actor),
+  };
+}
+
+/**
+ * Tier review period (BR-13, BR-18): pending thresholds come into force and every customer's tier is
+ * recalculated from points earned in the last 12 months. Demo-triggered — the BRD does not set the period length.
+ */
+export function runTierReview(state: LoyaltyState, now = new Date()): { state: LoyaltyState; changed: number } {
+  const th = state.settings.pendingTierThresholds ?? state.settings.tierThresholds;
+  let next: LoyaltyState = { ...state, settings: { ...state.settings, tierThresholds: th, pendingTierThresholds: null } };
+  let changed = 0;
+  next = {
+    ...next,
+    customers: next.customers.map((c) => {
+      const to = tierForPoints(c.earned12m, th);
+      if (to === c.tier) return c;
+      changed += 1;
+      return { ...c, tier: to };
+    }),
+  };
+  for (const c of state.customers) {
+    const updated = next.customers.find((x) => x.id === c.id)!;
+    if (updated.tier === c.tier) continue;
+    const up = tierRank(updated.tier) > tierRank(c.tier);
+    next = notify(next, {
+      customerId: c.id,
+      kind: "tier",
+      title: up ? `Chúc mừng! Bạn đã lên hạng ${tierLabel(updated.tier)}` : `Hạng thành viên của bạn: ${tierLabel(updated.tier)}`,
+      body: `Kết quả xét hạng định kỳ theo điểm tích luỹ 12 tháng (${c.earned12m.toLocaleString("vi-VN")} điểm).`,
+      createdAt: now.toISOString(),
+    });
+  }
+  next = log(
+    next,
+    "BR-18 · BR-13",
+    `Kỳ xét hạng: áp dụng ngưỡng Bạc ${th.silver} / Vàng ${th.gold} / Kim cương ${th.vip} — ${changed} khách đổi hạng`,
+    "success",
+    now,
+  );
+  return { state: next, changed };
 }
