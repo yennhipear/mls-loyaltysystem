@@ -1,31 +1,45 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  CakeSlice,
   CheckCircle2,
   CloudOff,
   Loader2,
   Minus,
+  Pencil,
   Plus,
   QrCode,
   Receipt,
   Search,
+  ShieldCheck,
   ShoppingBag,
-  Sparkles,
   UserPlus,
   UserRound,
   X,
 } from "lucide-react";
 
+import { FauxQr } from "@/components/app/PhoneSheet";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { formatPoints, formatVND } from "@/lib/format";
-import { calcEarnedPoints, findCustomer, LOYALTY_TIMEOUT_MS, tierName, type EarnOutcome } from "@/lib/loyalty/engine";
+import { formatDate, formatPoints, formatVND } from "@/lib/format";
+import {
+  calcEarnedPoints,
+  findCustomer,
+  LOYALTY_TIMEOUT_MS,
+  maskPhone,
+  normalizePhone,
+  searchCustomersByName,
+  tierLabel,
+  type EarnOutcome,
+  type RegisterError,
+} from "@/lib/loyalty/engine";
 import { PRODUCTS } from "@/lib/loyalty/seed";
 import { useLoyalty } from "@/lib/loyalty/store";
+import type { Customer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
-type LookupState = "idle" | "found" | "notfound" | "guest" | "register";
+type LookupState = "idle" | "found" | "notfound" | "candidates" | "guest" | "register";
 type Result =
   | { kind: "earned"; invoiceId: string; amount: number; outcome: EarnOutcome }
   | { kind: "queued"; invoiceId: string; amount: number; customerName: string }
@@ -33,14 +47,32 @@ type Result =
 
 const STEPS = ["Nhận diện KH", "Giỏ hàng", "Thanh toán", "Cộng điểm"];
 
+const REG_ERR: Record<RegisterError, string> = {
+  invalid_phone: "Số điện thoại không hợp lệ — cần 10 chữ số, bắt đầu bằng 0.",
+  invalid_name: "Vui lòng nhập họ tên khách hàng.",
+  invalid_birthday: "Ngày sinh không hợp lệ.",
+  duplicate: "Số điện thoại đã được đăng ký.",
+  system_error: "Lỗi hệ thống — chưa tạo tài khoản. Vui lòng thử lại.",
+};
+
+const posInput = "border-pos-border bg-pos text-pos-foreground placeholder:text-pos-foreground/40";
+
 export function PosTerminal() {
   const { state, actions } = useLoyalty();
   const [query, setQuery] = useState("");
   const [lookup, setLookup] = useState<LookupState>("idle");
   const [memberId, setMemberId] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<Customer[]>([]);
+  const [verifyId, setVerifyId] = useState<string | null>(null);
+  const [verifyDigits, setVerifyDigits] = useState("");
+  const [verifyError, setVerifyError] = useState(false);
   const [regName, setRegName] = useState("");
   const [regPhone, setRegPhone] = useState("");
-  const [regError, setRegError] = useState<string | null>(null);
+  const [regBirthday, setRegBirthday] = useState("");
+  const [regError, setRegError] = useState<{ reason: RegisterError; existing?: Customer } | null>(null);
+  const [regBusy, setRegBusy] = useState(false);
+  const [registered, setRegistered] = useState<Customer | null>(null);
+  const [editBirthday, setEditBirthday] = useState<string | null>(null);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [processing, setProcessing] = useState<null | { label: string; countdown?: number }>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -48,9 +80,8 @@ export function PosTerminal() {
   const member = memberId ? state.customers.find((c) => c.id === memberId) ?? null : null;
   const lines = PRODUCTS.filter((p) => cart[p.id]).map((p) => ({ ...p, qty: cart[p.id] ?? 0 }));
   const total = lines.reduce((s, l) => s + l.price * l.qty, 0);
-  const estimate = member
-    ? calcEarnedPoints(total, state.settings.earnRate, member.tier === "vip", state.settings.vipPromoActive)
-    : null;
+  const estimate = member ? calcEarnedPoints(total, state.settings.earnRate) : null;
+  const activeApp = state.customers.find((c) => c.id === state.activeCustomerId);
 
   const step = result ? 3 : processing ? 2 : lines.length > 0 && (member || lookup === "guest") ? 2 : member || lookup === "guest" ? 1 : 0;
 
@@ -65,50 +96,75 @@ export function PosTerminal() {
     return () => clearTimeout(t);
   }, [processing]);
 
+  function select(c: Customer, ref = "FR-09") {
+    setMemberId(c.id);
+    setLookup("found");
+    setCandidates([]);
+    setVerifyId(null);
+    actions.logEvent(ref, `Nhận diện ${c.name} (${c.memberCode}) — hạng ${tierLabel(c.tier)}, ${formatPoints(c.balance)} điểm`);
+  }
+
   function doLookup(q = query) {
+    if (!q.trim()) return;
     const found = findCustomer(state, q);
-    if (found) {
-      setMemberId(found.id);
-      setLookup("found");
-      actions.logEvent("FR-09", `Tra cứu "${q}" → ${found.name} (${found.memberCode}), hạng ${tierName(found.tier)}, ${formatPoints(found.balance)} điểm`);
-    } else {
+    if (found) return select(found, "UC-01 AF-03");
+    const byName = searchCustomersByName(state, q);
+    if (byName.length > 0) {
+      setCandidates(byName);
+      setLookup("candidates");
       setMemberId(null);
-      setLookup("notfound");
-      setRegPhone(q.replace(/\D/g, ""));
-      actions.logEvent("UC-01 AF-01", `Không tìm thấy "${q}" — mời khách đăng ký thành viên`, "warn");
+      actions.logEvent("UC-01 AF-02", `Tra cứu theo tên "${q}" — ${byName.length} kết quả, cần xác thực`);
+      return;
     }
+    setMemberId(null);
+    setLookup("notfound");
+    setRegPhone(/\d/.test(q) ? normalizePhone(q) : "");
+    setRegName(/\d/.test(q) ? "" : q.trim());
+    actions.logEvent("UC-01 AF-01", `Không tìm thấy "${q}" — mời khách đăng ký thành viên`, "warn");
+  }
+
+  function confirmVerify(c: Customer) {
+    if (verifyDigits === c.phone.slice(-3)) {
+      setVerifyDigits("");
+      setVerifyError(false);
+      select(c, "UC-01 AF-02");
+    } else setVerifyError(true);
   }
 
   function scanQr() {
-    const active = state.customers.find((c) => c.id === state.activeCustomerId);
-    if (!active) return;
-    setQuery(active.memberCode);
-    doLookup(active.memberCode);
+    if (!activeApp) return;
+    setQuery(activeApp.memberCode);
+    select(activeApp, "UC-01 B2");
   }
 
-  function submitRegister() {
-    const res = actions.register(regPhone, regName);
+  function openRegister() {
+    setRegError(null);
+    setLookup("register");
+  }
+
+  async function submitRegister() {
+    setRegBusy(true);
+    await new Promise((r) => setTimeout(r, 600));
+    const res = actions.register({ phone: regPhone, name: regName, ...(regBirthday ? { birthday: regBirthday } : {}), channel: "pos" });
+    setRegBusy(false);
     if (res.ok) {
       setMemberId(res.customer.id);
       setLookup("found");
       setQuery(res.customer.phone);
       setRegError(null);
       setRegName("");
-    } else {
-      setRegError(
-        res.reason === "duplicate"
-          ? `Số điện thoại đã được đăng ký bởi ${res.existing?.name}. Hãy tra cứu tài khoản hiện có.`
-          : res.reason === "invalid_phone"
-            ? "Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 0."
-            : "Vui lòng nhập họ tên khách hàng.",
-      );
-    }
+      setRegBirthday("");
+      setRegistered(res.customer);
+    } else setRegError({ reason: res.reason, ...(res.existing ? { existing: res.existing } : {}) });
   }
 
   function clearMember() {
     setMemberId(null);
     setLookup("idle");
     setQuery("");
+    setCandidates([]);
+    setVerifyId(null);
+    setEditBirthday(null);
   }
 
   function changeQty(id: string, delta: number) {
@@ -130,7 +186,7 @@ export function PosTerminal() {
     }
     actions.logEvent("UC-01 B4", `POS gửi giao dịch (mã ${member.memberCode}, ${formatVND(amount)}) sang Loyalty`);
     if (state.settings.loyaltyOffline) {
-      setProcessing({ label: "Đang chờ Hệ thống Loyalty phản hồi…", countdown: LOYALTY_TIMEOUT_MS / 1000 });
+      setProcessing({ label: "Đang chờ Loyalty phản hồi…", countdown: LOYALTY_TIMEOUT_MS / 1000 });
       await new Promise((r) => setTimeout(r, LOYALTY_TIMEOUT_MS));
       actions.queuePurchase({ customerId: member.id, invoiceId: inv, amount });
       setProcessing(null);
@@ -140,7 +196,6 @@ export function PosTerminal() {
     setProcessing({ label: "Loyalty đang tính điểm…" });
     await new Promise((r) => setTimeout(r, 700));
     const outcome = actions.purchase({ customerId: member.id, invoiceId: inv, amount });
-    actions.setActiveCustomer(member.id);
     setProcessing(null);
     setResult({ kind: "earned", invoiceId: inv, amount, outcome });
   }
@@ -156,9 +211,7 @@ export function PosTerminal() {
       {/* Header */}
       <div className="flex items-center justify-between border-b border-pos-border px-5 py-3">
         <div className="flex items-center gap-3">
-          <div className="grid size-9 place-items-center rounded-xl bg-accent font-display text-sm font-extrabold text-accent-foreground">
-            POS
-          </div>
+          <div className="grid size-9 place-items-center rounded-xl bg-accent font-display text-sm font-extrabold text-accent-foreground">POS</div>
           <div>
             <p className="font-display text-base font-bold leading-tight">MLS POS · Chi nhánh Quận 1</p>
             <p className="text-xs text-pos-foreground/60">Thu ngân: Phạm Minh An · Quầy 02</p>
@@ -187,7 +240,7 @@ export function PosTerminal() {
         ))}
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 @3xl:grid-cols-[1fr_320px]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 @3xl:grid-cols-[1fr_340px]">
         {/* Products */}
         <div className="min-h-0 overflow-y-auto scrollbar-none">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">Sản phẩm</p>
@@ -214,7 +267,7 @@ export function PosTerminal() {
         </div>
 
         {/* Order panel */}
-        <div className="flex min-h-0 flex-col gap-3">
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto scrollbar-none">
           {/* Member block */}
           <div className="rounded-2xl border border-pos-border bg-pos-muted p-3">
             <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">
@@ -222,52 +275,110 @@ export function PosTerminal() {
             </p>
 
             {member ? (
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-semibold">{member.name}</p>
-                  <p className="text-xs text-pos-foreground/60">
-                    {member.memberCode} · {member.phone}
-                  </p>
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <TierBadge tier={member.tier} />
-                    <span className="text-xs tabular text-pos-foreground/80">{formatPoints(member.balance)} điểm</span>
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">{member.name}</p>
+                    <p className="text-xs text-pos-foreground/60">
+                      {member.memberCode} · {member.phone}
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <TierBadge tier={member.tier} />
+                      <span className={cn("text-xs tabular", member.balance < 0 ? "font-semibold text-accent" : "text-pos-foreground/80")}>
+                        {formatPoints(member.balance)} điểm
+                      </span>
+                    </div>
                   </div>
+                  <button onClick={clearMember} disabled={!!result} className="text-pos-foreground/50 hover:text-pos-foreground" aria-label="Bỏ chọn khách">
+                    <X className="size-4" />
+                  </button>
                 </div>
-                <button onClick={clearMember} disabled={!!result} className="text-pos-foreground/50 hover:text-pos-foreground" aria-label="Bỏ chọn khách">
-                  <X className="size-4" />
-                </button>
+                {member.balance < 0 && <p className="text-[11px] text-accent">Số dư âm do trả hàng — điểm của hoá đơn này sẽ bù phần âm trước (BR-12).</p>}
+                {/* BR-26 — staff can set/change birthday */}
+                {editBirthday === null ? (
+                  <button
+                    onClick={() => setEditBirthday(member.birthday ?? "")}
+                    className="flex items-center gap-1.5 text-xs text-pos-foreground/70 hover:text-pos-foreground"
+                  >
+                    <CakeSlice className="size-3.5" />
+                    {member.birthday ? `Sinh nhật ${formatDate(`${member.birthday}T12:00:00+07:00`)}` : "Chưa có ngày sinh"}
+                    <Pencil className="size-3" />
+                  </button>
+                ) : (
+                  <div className="flex gap-1.5">
+                    <Input
+                      type="date"
+                      aria-label="Ngày sinh khách hàng"
+                      value={editBirthday}
+                      max={new Date().toISOString().slice(0, 10)}
+                      onChange={(e) => setEditBirthday(e.target.value)}
+                      className={cn(posInput, "h-8 text-xs")}
+                    />
+                    <Button
+                      size="sm"
+                      variant="posAccent"
+                      disabled={!editBirthday}
+                      onClick={() => {
+                        actions.updateBirthday(member.id, editBirthday);
+                        setEditBirthday(null);
+                      }}
+                    >
+                      Lưu
+                    </Button>
+                    <Button size="sm" variant="pos" onClick={() => setEditBirthday(null)}>
+                      Huỷ
+                    </Button>
+                  </div>
+                )}
               </div>
             ) : lookup === "guest" ? (
               <div className="flex items-center justify-between text-sm">
                 <span className="text-pos-foreground/70">Khách lẻ — không tích điểm</span>
-                <button onClick={clearMember} className="text-xs text-accent underline">Đổi</button>
+                <button onClick={clearMember} className="text-xs text-accent underline">
+                  Đổi
+                </button>
               </div>
             ) : lookup === "register" ? (
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Đăng ký nhanh (UC-03)</p>
-                <Input
-                  value={regPhone}
-                  onChange={(e) => setRegPhone(e.target.value)}
-                  placeholder="Số điện thoại"
-                  inputMode="numeric"
-                  className="border-pos-border bg-pos text-pos-foreground placeholder:text-pos-foreground/40"
-                />
-                <Input
-                  value={regName}
-                  onChange={(e) => setRegName(e.target.value)}
-                  placeholder="Họ và tên khách hàng"
-                  className="border-pos-border bg-pos text-pos-foreground placeholder:text-pos-foreground/40"
-                />
-                {regError && <p className="text-xs text-accent">{regError}</p>}
+              <form
+                className="space-y-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitRegister();
+                }}
+              >
+                <p className="text-sm font-medium">Đăng ký thành viên tại quầy (UC-03)</p>
+                <Input value={regPhone} onChange={(e) => setRegPhone(e.target.value)} placeholder="Số điện thoại *" inputMode="numeric" aria-label="Số điện thoại" className={posInput} />
+                <Input value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Họ và tên khách hàng *" aria-label="Họ và tên" className={posInput} />
+                <label className="block text-[11px] text-pos-foreground/60">
+                  Ngày sinh (tuỳ chọn — để nhận coupon sinh nhật)
+                  <Input
+                    type="date"
+                    value={regBirthday}
+                    max={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => setRegBirthday(e.target.value)}
+                    className={cn(posInput, "mt-1")}
+                  />
+                </label>
+                {regError && (
+                  <div role="alert" className="rounded-xl border border-accent/40 bg-accent/10 p-2 text-xs">
+                    <p>{regError.reason === "duplicate" && regError.existing ? `${REG_ERR.duplicate} Tài khoản: ${regError.existing.name} (${regError.existing.memberCode}).` : REG_ERR[regError.reason]}</p>
+                    {regError.existing && (
+                      <button type="button" className="mt-1 font-semibold text-accent underline" onClick={() => select(regError.existing!, "UC-03 EF-01")}>
+                        Tra cứu tài khoản hiện có
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="flex gap-2">
-                  <Button size="sm" variant="posAccent" className="flex-1" onClick={submitRegister}>
-                    Xác nhận đăng ký
+                  <Button type="submit" size="sm" variant="posAccent" className="flex-1" disabled={regBusy}>
+                    {regBusy ? <Loader2 className="animate-spin" /> : <UserPlus />}
+                    {regError?.reason === "system_error" ? "Thử lại" : "Đăng ký"}
                   </Button>
-                  <Button size="sm" variant="pos" onClick={() => setLookup("notfound")}>
+                  <Button type="button" size="sm" variant="pos" onClick={() => setLookup("idle")}>
                     Huỷ
                   </Button>
                 </div>
-              </div>
+              </form>
             ) : (
               <div className="space-y-2">
                 <form
@@ -277,43 +388,82 @@ export function PosTerminal() {
                     doLookup();
                   }}
                 >
-                  <Input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="SĐT hoặc mã thành viên"
-                    className="border-pos-border bg-pos text-pos-foreground placeholder:text-pos-foreground/40"
-                  />
+                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="SĐT, mã thành viên hoặc tên" aria-label="Tra cứu khách hàng" className={posInput} />
                   <Button type="submit" size="icon" variant="pos" aria-label="Tra cứu">
                     <Search />
                   </Button>
                 </form>
                 <div className="flex gap-2">
-                  <Button size="sm" variant="pos" className="flex-1" onClick={scanQr}>
+                  <Button size="sm" variant="pos" className="flex-1" onClick={scanQr} disabled={!activeApp} title={activeApp ? `Quét QR của ${activeApp.name}` : "Chưa có khách đăng nhập app"}>
                     <QrCode /> Quét QR trên app
                   </Button>
                   <Button size="sm" variant="pos" onClick={() => setLookup("guest")}>
                     Khách lẻ
                   </Button>
                 </div>
+                <Button size="sm" variant="pos" className="w-full" onClick={openRegister}>
+                  <UserPlus /> Đăng ký thành viên mới
+                </Button>
+
+                {lookup === "candidates" && (
+                  <div className="space-y-1.5 rounded-xl border border-pos-border p-2">
+                    <p className="text-[11px] text-pos-foreground/60">Khách quên mã — chọn đúng người và xác thực 3 số cuối SĐT (AF-02)</p>
+                    {candidates.map((c) => (
+                      <div key={c.id} className="rounded-lg bg-pos p-2">
+                        <button className="flex w-full items-center justify-between text-left text-sm" onClick={() => { setVerifyId(c.id); setVerifyDigits(""); setVerifyError(false); }}>
+                          <span>
+                            {c.name}
+                            <span className="block text-[11px] text-pos-foreground/50">{maskPhone(c.phone)}</span>
+                          </span>
+                          <TierBadge tier={c.tier} className="text-[9px]" />
+                        </button>
+                        {verifyId === c.id && (
+                          <form
+                            className="mt-2 flex gap-1.5"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              confirmVerify(c);
+                            }}
+                          >
+                            <Input
+                              autoFocus
+                              value={verifyDigits}
+                              onChange={(e) => setVerifyDigits(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                              placeholder="3 số cuối SĐT"
+                              aria-label="3 số cuối số điện thoại"
+                              inputMode="numeric"
+                              className={cn(posInput, "h-8 text-xs")}
+                            />
+                            <Button type="submit" size="sm" variant="posAccent" disabled={verifyDigits.length < 3}>
+                              <ShieldCheck /> Xác thực
+                            </Button>
+                          </form>
+                        )}
+                        {verifyId === c.id && verifyError && <p className="mt-1 text-[11px] text-accent">Không khớp — hỏi lại khách.</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {lookup === "notfound" && (
                   <div className="rounded-xl border border-accent/40 bg-accent/10 p-2.5">
                     <p className="text-sm">Khách chưa là thành viên Loyalty.</p>
-                    <Button size="sm" variant="posAccent" className="mt-2 w-full" onClick={() => setLookup("register")}>
+                    <Button size="sm" variant="posAccent" className="mt-2 w-full" onClick={openRegister}>
                       <UserPlus /> Mời đăng ký nhanh
                     </Button>
                   </div>
                 )}
-                <p className="text-[11px] text-pos-foreground/40">Thử: 0901234567 · 0912345678 (VIP) · 0987654321</p>
+                <p className="text-[11px] text-pos-foreground/40">Thử: 0901234567 (Vàng) · 0912345678 (Kim cương) · 0938765432 (số dư âm) · tên “Khoa”</p>
               </div>
             )}
           </div>
 
           {/* Cart */}
-          <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-pos-border bg-pos-muted p-3">
+          <div className="flex min-h-[260px] flex-1 flex-col rounded-2xl border border-pos-border bg-pos-muted p-3">
             <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">
               <ShoppingBag className="size-3.5" /> Hoá đơn #{invoiceId}
             </p>
-            <div className="min-h-[80px] flex-1 space-y-1.5 overflow-y-auto scrollbar-none">
+            <div className="min-h-[60px] flex-1 space-y-1.5 overflow-y-auto scrollbar-none">
               {lines.length === 0 && <p className="py-4 text-center text-sm text-pos-foreground/40">Chạm sản phẩm để thêm vào giỏ</p>}
               {lines.map((l) => (
                 <div key={l.id} className="flex items-center gap-2 text-sm">
@@ -336,23 +486,14 @@ export function PosTerminal() {
                 <span className="text-sm text-pos-foreground/60">Tổng thanh toán</span>
                 <span className="font-display text-xl font-bold tabular">{formatVND(total)}</span>
               </div>
-              {estimate && total > 0 && (
+              {estimate !== null && total > 0 && (
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-pos-foreground/60">Điểm dự kiến</span>
-                  <span className="flex items-center gap-1 font-semibold text-accent tabular">
-                    {estimate.multiplier > 1 && <Sparkles className="size-3.5" />}+{estimate.total}
-                    {estimate.multiplier > 1 && <span className="text-xs font-normal">(x2 VIP)</span>}
-                  </span>
+                  <span className="text-pos-foreground/60">Điểm dự kiến ({formatPoints(state.settings.earnRate)}đ = 1 điểm)</span>
+                  <span className="font-semibold text-accent tabular">+{estimate}</span>
                 </div>
               )}
             </div>
-            <Button
-              variant="posAccent"
-              size="xl"
-              className="mt-3 w-full"
-              disabled={total === 0 || (!member && lookup !== "guest") || !!processing}
-              onClick={pay}
-            >
+            <Button variant="posAccent" size="xl" className="mt-3 w-full" disabled={total === 0 || (!member && lookup !== "guest") || !!processing} onClick={pay}>
               {processing ? (
                 <>
                   <Loader2 className="animate-spin" />
@@ -372,8 +513,45 @@ export function PosTerminal() {
         </div>
       </div>
 
+      <RegisteredDialog customer={registered} onClose={() => setRegistered(null)} />
       <PosResultDialog result={result} onClose={newTransaction} />
     </div>
+  );
+}
+
+function RegisteredDialog({ customer, onClose }: { customer: Customer | null; onClose: () => void }) {
+  return (
+    <Dialog open={!!customer} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-sm">
+        {customer && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <CheckCircle2 className="size-5 text-success" /> Đăng ký thành viên thành công
+              </DialogTitle>
+            </DialogHeader>
+            <div className="flex items-center gap-4 rounded-2xl bg-muted p-4">
+              <div className="rounded-xl bg-background p-1.5">
+                <FauxQr value={customer.memberCode} className="size-24" />
+              </div>
+              <div className="space-y-1">
+                <p className="font-semibold">{customer.name}</p>
+                <p className="font-mono text-sm font-bold tracking-wider">{customer.memberCode}</p>
+                <p className="text-xs text-muted-foreground">SĐT: {customer.phone}</p>
+                <div className="flex items-center gap-2">
+                  <TierBadge tier={customer.tier} className="text-[9px]" />
+                  <span className="text-xs tabular">0 điểm</span>
+                </div>
+              </div>
+            </div>
+            {!customer.birthday && <p className="text-xs text-muted-foreground">Khách chưa khai báo ngày sinh — sẽ không thấy coupon sinh nhật cho tới khi nhân viên cập nhật.</p>}
+            <Button onClick={onClose} className="w-full">
+              Tiếp tục thanh toán
+            </Button>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -396,13 +574,13 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
             <dl className="space-y-1.5 text-sm">
               <Row label="Hoá đơn" value={`#${result.invoiceId}`} />
               <Row label="Giá trị" value={formatVND(result.amount)} />
-              <Row label="Điểm chuẩn (làm tròn xuống)" value={`${result.outcome.base} điểm`} />
-              {result.outcome.multiplier > 1 && <Row label="Ưu đãi VIP" value="x2 điểm" />}
+              <Row label="Điểm (làm tròn xuống)" value={`${result.outcome.points} điểm`} />
+              {result.outcome.coveredNegative > 0 && <Row label="Bù vào số dư âm" value={`${result.outcome.coveredNegative} điểm`} />}
               <Row label="Số dư mới" value={`${formatPoints(result.outcome.customer.balance)} điểm`} strong />
             </dl>
             {result.outcome.tierUpgradedTo && (
               <div className="rounded-xl bg-tier-gold p-3 text-sm font-medium text-tier-gold-foreground">
-                🎉 Khách hàng vừa lên hạng {tierName(result.outcome.tierUpgradedTo)}!
+                🎉 Khách hàng vừa lên hạng {tierLabel(result.outcome.tierUpgradedTo)}!
               </div>
             )}
             <p className="text-xs text-muted-foreground">Thông báo tích điểm đã được gửi tới app của khách (FR-08).</p>
@@ -416,12 +594,11 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
               </DialogTitle>
             </DialogHeader>
             <p className="text-sm text-muted-foreground">
-              Hệ thống Loyalty không phản hồi sau 3 giây. Giao dịch bán hàng <b className="text-foreground">vẫn hoàn tất</b>; hoá đơn #
-              {result.invoiceId} ({formatVND(result.amount)}) của {result.customerName} đã vào hàng đợi và sẽ được cộng điểm bù khi
-              Loyalty hoạt động lại.
+              Hệ thống Loyalty không phản hồi sau 3 giây. Giao dịch bán hàng <b className="text-foreground">vẫn hoàn tất</b>; hoá đơn #{result.invoiceId} (
+              {formatVND(result.amount)}) của {result.customerName} đã vào hàng đợi và sẽ được cộng điểm bù khi Loyalty hoạt động lại.
             </p>
             <div className="rounded-xl border border-dashed border-warning bg-warning/15 p-3 text-xs text-warning-foreground">
-              Dùng nút “Khôi phục & đồng bộ” trong bảng điều khiển để mô phỏng Loyalty hoạt động trở lại.
+              Dùng nút “Khôi phục & đồng bộ” ở trang Quản trị để mô phỏng Loyalty hoạt động trở lại.
             </div>
           </>
         )}
