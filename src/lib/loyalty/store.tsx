@@ -88,6 +88,23 @@ export function createStore() {
       queuePurchase(input: { customerId: string; invoiceId: string; amount: number; discount?: number }) {
         set(engine.queuePurchase(get(), input));
       },
+      recordSale(input: Parameters<typeof engine.recordSale>[1]) {
+        set(engine.recordSale(get(), input));
+      },
+      /** UC-07 — POS accepts the return (refund); points handled by applyReturnPoints/queueReturn */
+      acceptReturn(input: { invoiceId: string; lines: engine.ReturnLineInput[] }) {
+        const res = engine.acceptReturn(get(), input);
+        set(res.state);
+        return res;
+      },
+      applyReturnPoints(input: { invoiceId: string; returnId: string }) {
+        const res = engine.applyReturnPoints(get(), input);
+        set(res.state);
+        return res.outcome;
+      },
+      queueReturn(input: { invoiceId: string; returnId: string }) {
+        set(engine.queueReturn(get(), input));
+      },
       /** UC-08 */
       saveEarnRate(input: { rate: number; baseVersion: number; actor: string }) {
         const res = engine.saveEarnRate(get(), input);
