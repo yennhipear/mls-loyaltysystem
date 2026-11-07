@@ -164,7 +164,38 @@ function log(state: LoyaltyState, ref: string, message: string, level: SystemLog
   return { ...state, log: [entry, ...state.log].slice(0, 80) };
 }
 
+/** UC-06 — notification kind → preference group; null = always sent */
+export function notifGroup(kind: AppNotification["kind"]): keyof NotificationPrefs | null {
+  if (kind === "tier") return "tier";
+  if (kind === "save" || kind === "redeem") return "offers";
+  if (kind === "welcome") return null;
+  return "points";
+}
+
+export const DEFAULT_NOTIF_PREFS: NotificationPrefs = { points: true, tier: true, offers: true };
+
+export function wantsNotification(state: LoyaltyState, customerId: string, kind: AppNotification["kind"]): boolean {
+  const g = notifGroup(kind);
+  if (!g) return true;
+  const prefs = state.customers.find((c) => c.id === customerId)?.notifPrefs ?? DEFAULT_NOTIF_PREFS;
+  return prefs[g];
+}
+
+export function setNotificationPrefs(state: LoyaltyState, customerId: string, prefs: NotificationPrefs): LoyaltyState {
+  return { ...state, customers: state.customers.map((c) => (c.id === customerId ? { ...c, notifPrefs: prefs } : c)) };
+}
+
+export type HistoryFilter = "all" | "earn" | "redeem" | "reversal";
+
+/** UC-04 — customer point history, newest first, filtered by transaction type */
+export function pointHistory(state: LoyaltyState, customerId: string, filter: HistoryFilter = "all"): PointTransaction[] {
+  return state.transactions
+    .filter((t) => t.customerId === customerId && (filter === "all" || t.type === filter))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
 function notify(state: LoyaltyState, n: Omit<AppNotification, "id" | "read">): LoyaltyState {
+  if (!wantsNotification(state, n.customerId, n.kind)) return state;
   return { ...state, notifications: [{ ...n, id: uid("ntf"), read: false }, ...state.notifications] };
 }
 
@@ -784,7 +815,8 @@ export type UseOfferError =
   | "not_found"
   | "used" // EF-01 / BR-24
   | "expired" // EF-01 / BR-05
-  | "second_coupon"; // EF-02 / BR-22
+  | "second_coupon" // EF-02 / BR-22
+  | "mixed_offer"; // PO decision — coupon and voucher cannot share an invoice
 
 export type UseOfferResult =
   | { ok: true; state: LoyaltyState; offer: CustomerOffer }
@@ -812,6 +844,10 @@ export function redeemOfferAtPos(
   }
   if (now.getTime() > new Date(offer.expiresAt).getTime()) {
     return { ok: false, state: log(state, "UC-10 EF-01", `Mã ${code} đã hết hạn — từ chối (BR-05)`, "warn", now), reason: "expired", offer };
+  }
+  const otherKind = state.customerOffers.find((o) => input.appliedIds.includes(o.id) && o.kind !== offer.kind);
+  if (otherKind) {
+    return { ok: false, state: log(state, "UC-10 PO", `Hoá đơn #${input.invoiceId} đã có ${otherKind.kind === "coupon" ? "coupon" : "voucher"} — không dùng chung coupon và voucher, từ chối ${code}`, "warn", now), reason: "mixed_offer", offer };
   }
   if (offer.kind === "coupon") {
     const hasCoupon = state.customerOffers.some((o) => input.appliedIds.includes(o.id) && o.kind === "coupon");

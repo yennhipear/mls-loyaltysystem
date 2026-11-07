@@ -29,6 +29,15 @@ export interface Customer {
   joinedAt: string;
   /** Registration channel */
   channel?: "pos" | "app" | "seed";
+  /** UC-06 — notification preferences set in the app; missing = all on */
+  notifPrefs?: NotificationPrefs;
+}
+
+/** UC-06 — which notification groups the customer receives (account/welcome messages are always sent) */
+export interface NotificationPrefs {
+  points: boolean;
+  tier: boolean;
+  offers: boolean;
 }
 
 export type PointTxType = "earn" | "redeem" | "reversal";
