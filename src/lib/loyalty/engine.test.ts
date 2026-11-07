@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  acceptReturn,
   applyPurchase,
+  applyReturnPoints,
+  queueReturn,
   calcEarnedPoints,
   claimOffer,
   couponDiscountAmount,
@@ -326,5 +329,76 @@ describe("UC-10 use offers at the counter", () => {
     s.offers = s.offers.map((o) => (o.id === "o10" ? { ...o, discount: { type: "amount", value: 99000 } } : o));
     const res = redeemOfferAtPos(s, { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
     expect(res.ok && res.offer.discount?.value).toBe(30000);
+  });
+});
+
+describe("UC-07 returns", () => {
+  const R = (s: LoyaltyState, invoiceId: string, lines: { productId: string; qty: number; condition?: "sealed" | "defective" | "opened" }[]) =>
+    acceptReturn(s, { invoiceId, lines: lines.map((l) => ({ condition: "sealed" as const, ...l })) }, NOW);
+
+  it("BR-11: full return takes back exactly the points earned (130)", () => {
+    const a = R(seed(), "A1395", [{ productId: "p8", qty: 2 }, { productId: "p3", qty: 1 }]);
+    if (!a.ok) throw new Error();
+    const { outcome } = applyReturnPoints(a.state, { invoiceId: "A1395", returnId: a.ret.id }, NOW);
+    expect(outcome.points).toBe(130);
+  });
+  it("AF-04 / BR-12: balance 120 − 130 goes negative to −10", () => {
+    const a = R(seed(), "A1395", [{ productId: "p8", qty: 2 }, { productId: "p3", qty: 1 }]);
+    if (!a.ok) throw new Error();
+    const { state } = applyReturnPoints(a.state, { invoiceId: "A1395", returnId: a.ret.id }, NOW);
+    expect(cus(state, "c3").balance).toBe(-10);
+  });
+  it("AF-01: partial return 489.000 of 1.051.000 (105 points) takes back 48", () => {
+    const a = R(seed(), "A1388", [{ productId: "p3", qty: 1 }]);
+    if (!a.ok) throw new Error();
+    expect(applyReturnPoints(a.state, { invoiceId: "A1388", returnId: a.ret.id }, NOW).outcome.points).toBe(48);
+  });
+  it("Coupon share is not refunded: 489.000 returned of a 30.000 coupon invoice → refund 475.042", () => {
+    const a = R(seed(), "A1388", [{ productId: "p3", qty: 1 }]);
+    expect(a.ok && a.ret.refund).toBe(475042);
+  });
+  it("AF-05 / BR-13: return does not lower the tier immediately", () => {
+    let s = seed();
+    s = applyPurchase(s, { customerId: "c3", invoiceId: "Z1", amount: 400000 }, NOW).state;
+    expect(cus(s, "c3").tier).toBe("silver");
+    const a = R(s, "A1395", [{ productId: "p8", qty: 2 }]);
+    if (!a.ok) throw new Error();
+    s = applyReturnPoints(a.state, { invoiceId: "A1395", returnId: a.ret.id }, NOW).state;
+    expect(cus(s, "c3").tier).toBe("silver");
+  });
+  it("EF-01: return after 7 days is rejected and points don't change", () => {
+    const a = R(seed(), "A1234", [{ productId: "p2", qty: 1 }]);
+    expect(a.ok).toBe(false);
+    expect(cus(a.state, "c1").balance).toBe(1450);
+  });
+  it("EF-01: opened non-defective and clearance items are rejected; defective opened is accepted", () => {
+    expect(R(seed(), "A1388", [{ productId: "p3", qty: 1, condition: "opened" }]).ok).toBe(false);
+    expect(R(seed(), "A1388", [{ productId: "p9", qty: 1 }]).ok).toBe(false);
+    expect(R(seed(), "A1388", [{ productId: "p3", qty: 1, condition: "defective" }]).ok).toBe(true);
+  });
+  it("EF-02: Loyalty down → deduction queued, applied after sync", () => {
+    const a = R(seed(), "A1395", [{ productId: "p3", qty: 1 }]);
+    if (!a.ok) throw new Error();
+    let s = queueReturn(a.state, { invoiceId: "A1395", returnId: a.ret.id }, NOW);
+    expect(cus(s, "c3").balance).toBe(120);
+    s = syncQueue(s, NOW).state;
+    expect(cus(s, "c3").balance).toBe(120 - 48);
+  });
+  it("EF-03: guest invoice return deducts nothing", () => {
+    const a = R(seed(), "A1391", [{ productId: "p1", qty: 1 }]);
+    if (!a.ok) throw new Error();
+    expect(applyReturnPoints(a.state, { invoiceId: "A1391", returnId: a.ret.id }, NOW).outcome.points).toBe(0);
+  });
+  it("Two partial returns never take back more than was earned", () => {
+    let s = seed();
+    let total = 0;
+    for (const lines of [[{ productId: "p8", qty: 1 }], [{ productId: "p8", qty: 1 }, { productId: "p3", qty: 1 }]]) {
+      const a = R(s, "A1395", lines);
+      if (!a.ok) throw new Error();
+      const r = applyReturnPoints(a.state, { invoiceId: "A1395", returnId: a.ret.id }, NOW);
+      total += r.outcome.points;
+      s = r.state;
+    }
+    expect(total).toBe(130);
   });
 });

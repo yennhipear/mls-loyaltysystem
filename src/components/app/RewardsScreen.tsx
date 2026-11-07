@@ -21,7 +21,7 @@ export function RewardsScreen({ onRedeem }: { onRedeem: () => void }) {
     .filter((t) => (filter === "all" ? true : filter === "plus" ? t.points > 0 : t.points < 0))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 20);
-  const pending = state.queue.filter((q) => q.customerId === customer.id);
+  const pending = state.queue.filter((q) => q.customerId === customer.id && q.kind !== "return");
 
   return (
     <div className="space-y-4 p-4">

@@ -14,12 +14,14 @@ import {
   ShieldCheck,
   ShoppingBag,
   Ticket,
+  Undo2,
   UserPlus,
   UserRound,
   X,
 } from "lucide-react";
 
 import { FauxQr } from "@/components/app/PhoneSheet";
+import { ReturnDialog } from "@/components/pos/ReturnDialog";
 import { ScanOfferDialog } from "@/components/pos/ScanOfferDialog";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { Button } from "@/components/ui/button";
@@ -91,6 +93,7 @@ export function PosTerminal() {
   const [result, setResult] = useState<Result | null>(null);
   const [applied, setApplied] = useState<CustomerOffer[]>([]);
   const [scanOpen, setScanOpen] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
 
   const member = memberId ? state.customers.find((c) => c.id === memberId) ?? null : null;
   const lines = PRODUCTS.filter((p) => cart[p.id]).map((p) => ({ ...p, qty: cart[p.id] ?? 0 }));
@@ -108,8 +111,8 @@ export function PosTerminal() {
   const step = result ? 3 : processing ? 2 : (lines.length > 0 || applied.length > 0) && (member || lookup === "guest") ? 2 : member || lookup === "guest" ? 1 : 0;
 
   const invoiceId = useMemo(
-    () => `A${1400 + state.transactions.filter((t) => t.invoiceId).length + state.queue.length}`,
-    [state.transactions, state.queue],
+    () => `A${1400 + state.invoices.length}`,
+    [state.invoices],
   );
 
   useEffect(() => {
@@ -206,6 +209,13 @@ export function PosTerminal() {
       "UC-01 B3",
       `POS thanh toán thành công hoá đơn #${inv} — ${formatVND(amount)}${discount ? ` (đã giảm ${formatVND(discount)} từ coupon)` : ""}${gifts.length ? ` · trao ${gifts.length} quà voucher` : ""}`,
     );
+    if (lines.length > 0)
+      actions.recordSale({
+        invoiceId: inv,
+        ...(member ? { customerId: member.id } : {}),
+        lines: lines.map((l) => ({ productId: l.id, name: l.name, price: l.price, qty: l.qty, ...(l.clearance ? { clearance: true } : {}) })),
+        discount,
+      });
     if (!member || subtotal === 0) {
       setResult({ kind: "guest", ...bill, ...(member ? { memberName: member.name } : {}) });
       return;
@@ -244,6 +254,10 @@ export function PosTerminal() {
             <p className="text-xs text-pos-foreground/60">Thu ngân: Phạm Minh An · Quầy 02</p>
           </div>
         </div>
+        <div className="flex items-center gap-2">
+        <Button size="sm" variant="pos" onClick={() => setReturnOpen(true)} disabled={!!processing}>
+          <Undo2 /> Trả hàng
+        </Button>
         <div
           className={cn(
             "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium",
@@ -252,6 +266,7 @@ export function PosTerminal() {
         >
           {state.settings.loyaltyOffline ? <CloudOff className="size-3.5" /> : <span className="size-2 rounded-full bg-success" />}
           Loyalty {state.settings.loyaltyOffline ? "mất kết nối" : "trực tuyến"}
+        </div>
         </div>
       </div>
 
@@ -576,6 +591,14 @@ export function PosTerminal() {
 
       <RegisteredDialog customer={registered} onClose={() => setRegistered(null)} />
       <PosResultDialog result={result} onClose={newTransaction} />
+      <ReturnDialog
+        open={returnOpen}
+        onClose={() => setReturnOpen(false)}
+        onExchange={(id) => {
+          const c = state.customers.find((x) => x.id === id);
+          if (c && !result) select(c, "UC-07 AF-06");
+        }}
+      />
       <ScanOfferDialog
         open={scanOpen}
         onClose={() => setScanOpen(false)}
