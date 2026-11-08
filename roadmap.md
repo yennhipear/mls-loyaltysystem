@@ -12,7 +12,8 @@
 - [x] Đợt 3 — UC-08: Admin chỉnh tỷ lệ quy đổi + ngưỡng hạng, kiểm tra hợp lệ, xem trước lên/xuống hạng, chờ kỳ xét hạng, phát hiện 2 Admin sửa cùng lúc, lỗi hệ thống, lịch sử thay đổi
 - [x] Đợt 2 — UC-07: POS trả hàng (7 ngày, seal, lỗi/giao sai, xả kho), trừ điểm theo tỷ lệ, số dư âm, giữ hạng, hàng đợi khi mất kết nối, khách lẻ
 - [ ] Đợt 4 — UC-05 & UC-09: Admin tạo/sửa/dừng/xoá coupon & voucher
-- [ ] Đợt 5 — UC-04 hoàn thiện & UC-06 thông báo
+- [x] Đợt 5 — UC-04 lọc lịch sử theo loại, chi tiết giao dịch, màn hình trống cho khách mới; UC-06 cài đặt thông báo
+- [x] PO: không dùng chung coupon + voucher/hoá đơn; điểm trả hàng làm tròn xuống; kỳ xét hạng mỗi quý
 - [x] Đợt 1 — UC-10: POS quét QR voucher/coupon, tối đa 1 coupon/hoá đơn, đánh dấu Đã dùng, từ chối mã hết hạn/đã dùng/sai, lỗi kết nối
 
-Open questions for PO: độ dài kỳ xét hạng (BRD chưa nêu — demo dùng nút "Chạy kỳ xét hạng"); dùng chung coupon + voucher trên 1 hoá đơn (A11).
+PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chung coupon + voucher.

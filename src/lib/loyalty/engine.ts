@@ -10,6 +10,7 @@ import type {
   ReturnCondition,
   Offer,
   PointTransaction,
+  NotificationPrefs,
   SystemLogEntry,
   Tier,
   TierId,

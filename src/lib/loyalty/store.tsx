@@ -5,7 +5,7 @@ import { createSeedState } from "./seed";
 import type { Customer, LoyaltyState, Settings, TierThresholds } from "./types";
 
 /** Bumped whenever the data model/seed changes (v5: UC-07 invoices & returns) so old demo data is not reused. */
-export const STORAGE_KEY = "mls-loyalty-prototype-v5";
+export const STORAGE_KEY = "mls-loyalty-prototype-v6";
 
 export function createStore() {
   let state: LoyaltyState = createSeedState();
@@ -59,6 +59,9 @@ export function createStore() {
     actions: {
       reset() {
         set(engine.appendLog(createSeedState(), "DEMO", "Khôi phục dữ liệu mẫu"));
+      },
+      setNotificationPrefs(customerId: string, prefs: import("./types").NotificationPrefs) {
+        set(engine.setNotificationPrefs(get(), customerId, prefs));
       },
       setActiveCustomer(id: string) {
         set({ ...get(), activeCustomerId: id });

@@ -1,14 +1,19 @@
-import { CakeSlice, CalendarDays, Info, LogOut, Phone, QrCode } from "lucide-react";
+import { Bell, CakeSlice, CalendarDays, Info, LogOut, Phone, QrCode } from "lucide-react";
 
 import { FauxQr } from "@/components/app/PhoneSheet";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { DEFAULT_NOTIF_PREFS } from "@/lib/loyalty/engine";
+import type { NotificationPrefs } from "@/lib/loyalty/types";
 import { formatDate } from "@/lib/format";
 import { useActiveCustomer, useLoyalty } from "@/lib/loyalty/store";
 
 export function AccountScreen() {
   const { actions } = useLoyalty();
   const customer = useActiveCustomer();
+  const prefs = customer.notifPrefs ?? DEFAULT_NOTIF_PREFS;
+  const toggle = (k: keyof NotificationPrefs, v: boolean) => actions.setNotificationPrefs(customer.id, { ...prefs, [k]: v });
 
   return (
     <div className="space-y-4 p-4">
@@ -49,6 +54,30 @@ export function AccountScreen() {
         Ngày sinh không thể tự sửa trên app. Vui lòng nhờ nhân viên cửa hàng cập nhật (BR-26)
         {customer.birthday ? "." : " để nhận coupon sinh nhật."}
       </p>
+
+      <section className="rounded-2xl border border-border bg-card shadow-soft">
+        <h3 className="flex items-center gap-2 px-4 pt-3 font-display text-sm font-bold">
+          <Bell className="size-4" /> Cài đặt thông báo
+        </h3>
+        <div className="divide-y divide-border">
+          {(
+            [
+              ["points", "Biến động điểm", "Cộng điểm, cộng bù, trừ điểm khi trả hàng"],
+              ["tier", "Thay đổi hạng", "Lên hạng hoặc đổi hạng sau kỳ xét hạng hằng quý"],
+              ["offers", "Ưu đãi", "Đổi voucher, lưu coupon thành công"],
+            ] as const
+          ).map(([k, label, hint]) => (
+            <label key={k} className="flex cursor-pointer items-center gap-3 px-4 py-3">
+              <span className="flex-1">
+                <span className="block text-sm font-medium">{label}</span>
+                <span className="block text-xs text-muted-foreground">{hint}</span>
+              </span>
+              <Switch checked={prefs[k]} onCheckedChange={(v) => toggle(k, v)} aria-label={label} />
+            </label>
+          ))}
+        </div>
+        <p className="px-4 pb-3 text-[11px] text-muted-foreground">Thông báo tài khoản (chào mừng, bảo mật) luôn được gửi.</p>
+      </section>
 
       <Button variant="outline" className="w-full" onClick={() => actions.setActiveCustomer("")}>
         <LogOut /> Đăng xuất

@@ -20,6 +20,8 @@ import {
   syncQueue,
   tierForPoints,
   validateThresholds,
+  pointHistory,
+  setNotificationPrefs,
 } from "./engine";
 import { createSeedState } from "./seed";
 import type { LoyaltyState } from "./types";
@@ -299,11 +301,12 @@ describe("UC-10 use offers at the counter", () => {
     expect(co(res.state, "MLS-SECOND01").status).toBe("unused");
   });
 
-  it("A gift voucher can be used on an invoice that already has a coupon", () => {
+  it("PO: a gift voucher cannot be used on an invoice that already has a coupon", () => {
     const applied = redeemOfferAtPos(seed(), { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
     if (!applied.ok) throw new Error("expected apply");
     const res = redeemOfferAtPos(applied.state, { code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [applied.offer.id] }, NOW);
-    expect(res.ok).toBe(true);
+    expect(!res.ok && res.reason).toBe("mixed_offer");
+    expect(co(res.state, "MLS-7KQ2X9PA").status).toBe("unused");
   });
 
   it("EF-03: Loyalty unreachable → offer is not marked used", () => {
@@ -400,5 +403,26 @@ describe("UC-07 returns", () => {
       s = r.state;
     }
     expect(total).toBe(130);
+  });
+});
+
+describe("UC-04 / UC-06", () => {
+  it("history filter returns only the chosen transaction type", () => {
+    const s = seed();
+    const earn = pointHistory(s, "c1", "earn");
+    expect(earn.length).toBeGreaterThan(0);
+    expect(earn.every((t) => t.type === "earn")).toBe(true);
+  });
+  it("new member has an empty history", () => {
+    const r = registerMember(seed(), { phone: "0911222333", name: "Khách Mới", channel: "app" }, NOW);
+    if (!r.ok) throw new Error("expected register");
+    expect(pointHistory(r.state, r.customer.id)).toHaveLength(0);
+  });
+  it("turning off point notifications stops earn notifications", () => {
+    const s = setNotificationPrefs(seed(), "c1", { points: false, tier: true, offers: true });
+    const before = s.notifications.length;
+    const r = applyPurchase(s, { customerId: "c1", amount: 500000, invoiceId: "N1" }, NOW);
+    expect(r.state.notifications.filter((n) => n.kind === "earn").length).toBe(s.notifications.filter((n) => n.kind === "earn").length);
+    expect(r.state.notifications.length).toBeGreaterThanOrEqual(before);
   });
 });

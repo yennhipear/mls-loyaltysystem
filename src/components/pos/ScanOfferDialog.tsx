@@ -24,6 +24,8 @@ function errorText(reason: UseOfferError, offer: CustomerOffer | undefined, invo
       return `Ưu đãi đã hết hạn${offer ? ` ngày ${formatDate(offer.expiresAt)}` : ""} — không áp dụng.`;
     case "second_coupon":
       return `Hoá đơn đã áp dụng coupon “${appliedCoupon?.name ?? ""}”. Mỗi hoá đơn chỉ áp dụng tối đa 1 coupon.`;
+    case "mixed_offer":
+      return "Không dùng chung coupon và voucher trên cùng một hoá đơn — mỗi hoá đơn chỉ chọn một loại ưu đãi.";
   }
 }
 
@@ -97,7 +99,7 @@ export function ScanOfferDialog({
           <DialogTitle className="flex items-center gap-2">
             <ScanLine className="size-5 text-primary" /> Quét QR ưu đãi · Hoá đơn #{invoiceId}
           </DialogTitle>
-          <DialogDescription>Khách mở Tài khoản → Ưu đãi của tôi → chọn ưu đãi để hiện mã QR. Mỗi hoá đơn tối đa 1 coupon.</DialogDescription>
+          <DialogDescription>Khách mở Tài khoản → Ưu đãi của tôi → chọn ưu đãi để hiện mã QR. Mỗi hoá đơn chỉ 1 coupon, không dùng chung với voucher.</DialogDescription>
         </DialogHeader>
 
         {busy ? (
