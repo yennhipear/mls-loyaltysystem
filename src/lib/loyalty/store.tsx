@@ -129,6 +129,15 @@ export function createStore() {
         set(engine.appendLog(res.state, "NFR-02", `Loyalty hoạt động trở lại — đồng bộ bù ${res.synced} giao dịch`, "success"));
         return res.synced;
       },
+      /** UC-05 / UC-09 — Admin creates or edits a coupon/voucher */
+      saveOffer(draft: engine.OfferDraft) {
+        const res = engine.saveOffer(get(), draft);
+        if (res.ok) set(res.state);
+        return res;
+      },
+      setOfferStatus(offerId: string, status: "active" | "stopped") {
+        set(engine.setOfferStatus(get(), offerId, status));
+      },
       claimOffer(customerId: string, offerId: string) {
         const res = engine.claimOffer(get(), customerId, offerId);
         set(res.state);

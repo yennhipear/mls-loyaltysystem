@@ -991,3 +991,48 @@ export function runTierReview(state: LoyaltyState, now = new Date()): { state: L
   );
   return { state: next, changed };
 }
+
+// ───────────── UC-05 / UC-09 — Admin manages coupons & vouchers ─────────────
+
+export type OfferDraft = Omit<Offer, "id" | "status"> & { id?: string; status?: Offer["status"] };
+
+/** Returns a Vietnamese error message, or null when the draft is valid. */
+export function validateOffer(d: OfferDraft): string | null {
+  if (!d.name.trim()) return "Vui lòng nhập tên ưu đãi";
+  if (d.tiers.length === 0) return "Chọn ít nhất một hạng áp dụng";
+  if (d.kind === "voucher") {
+    if (!d.giftProduct?.trim()) return "Vui lòng nhập sản phẩm quà tặng";
+    if (!Number.isInteger(d.cost) || (d.cost ?? 0) <= 0) return "Số điểm đổi phải là số nguyên dương";
+  } else {
+    const v = d.discount?.value ?? 0;
+    if (!(v > 0)) return "Mức giảm phải lớn hơn 0";
+    if (d.discount?.type === "percent" && v > 100) return "Mức giảm phần trăm tối đa 100%";
+  }
+  if (d.occasion !== "birthday") {
+    if (!d.startAt || !d.endAt) return "Vui lòng chọn thời gian áp dụng";
+    if (new Date(d.endAt) <= new Date(d.startAt)) return "Ngày kết thúc phải sau ngày bắt đầu";
+  }
+  if (d.stock !== null && (!Number.isInteger(d.stock) || d.stock < 0)) return "Số lượng phải là số nguyên ≥ 0";
+  return null;
+}
+
+/** Create or update an offer. Already-claimed offers keep their snapshot (BR-29). */
+export function saveOffer(state: LoyaltyState, draft: OfferDraft, now = new Date()): { ok: true; state: LoyaltyState; offer: Offer } | { ok: false; state: LoyaltyState; error: string } {
+  const error = validateOffer(draft);
+  if (error) return { ok: false, state, error };
+  const ref = draft.kind === "voucher" ? "UC-09" : "UC-05";
+  const existing = draft.id ? state.offers.find((o) => o.id === draft.id) : undefined;
+  const offer: Offer = { ...draft, id: existing?.id ?? uid("offer"), status: draft.status ?? existing?.status ?? "active", name: draft.name.trim() };
+  if (offer.occasion === "birthday") { delete offer.startAt; delete offer.endAt; }
+  const offers = existing ? state.offers.map((o) => (o.id === offer.id ? offer : o)) : [offer, ...state.offers];
+  const next = log({ ...state, offers }, ref, `${existing ? "Cập nhật" : "Tạo mới"} ${offer.kind === "voucher" ? "voucher" : "coupon"} "${offer.name}"`, "success", now);
+  return { ok: true, state: next, offer };
+}
+
+/** Pause / resume — paused offers disappear from the app and cannot be claimed. */
+export function setOfferStatus(state: LoyaltyState, offerId: string, status: Offer["status"], now = new Date()): LoyaltyState {
+  const o = state.offers.find((x) => x.id === offerId);
+  if (!o || o.status === status) return state;
+  const next = { ...state, offers: state.offers.map((x) => (x.id === offerId ? { ...x, status } : x)) };
+  return log(next, o.kind === "voucher" ? "UC-09" : "UC-05", `${status === "stopped" ? "Tạm dừng" : "Mở lại"} "${o.name}"`, status === "stopped" ? "warn" : "info", now);
+}
