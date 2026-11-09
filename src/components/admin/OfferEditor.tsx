@@ -31,7 +31,7 @@ function blank(kind: OfferKind): OfferDraft {
   };
 }
 
-export function OfferEditor({ open, onOpenChange, kind, offer }: { open: boolean; onOpenChange: (v: boolean) => void; kind: OfferKind; offer?: Offer }) {
+export function OfferEditor({ open, onOpenChange, kind, offer }: { open: boolean; onOpenChange: (v: boolean) => void; kind: OfferKind; offer?: Offer | undefined }) {
   const { actions } = useLoyalty();
   const [d, setD] = useState<OfferDraft>(() => (offer ? { ...offer } : blank(kind)));
   const [error, setError] = useState<string | null>(null);
@@ -58,28 +58,28 @@ export function OfferEditor({ open, onOpenChange, kind, offer }: { open: boolean
         <div className="space-y-3">
           <div className="grid grid-cols-[64px_1fr] gap-2">
             <div className="space-y-1">
-              <Label>Biểu tượng</Label>
-              <Input value={d.emoji} maxLength={4} onChange={(e) => up({ emoji: e.target.value })} />
+              <Label htmlFor="of-1">Biểu tượng</Label>
+              <Input id="of-1" value={d.emoji} maxLength={4} onChange={(e) => up({ emoji: e.target.value })} />
             </div>
             <div className="space-y-1">
-              <Label>Tên ưu đãi</Label>
-              <Input value={d.name} onChange={(e) => up({ name: e.target.value })} />
+              <Label htmlFor="of-2">Tên ưu đãi</Label>
+              <Input id="of-2" value={d.name} onChange={(e) => up({ name: e.target.value })} />
             </div>
           </div>
           <div className="space-y-1">
-            <Label>Mô tả</Label>
-            <Textarea rows={2} value={d.description} onChange={(e) => up({ description: e.target.value })} />
+            <Label htmlFor="of-desc">Mô tả</Label>
+            <Textarea id="of-desc" rows={2} value={d.description} onChange={(e) => up({ description: e.target.value })} />
           </div>
 
           {isVoucher ? (
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <Label>Sản phẩm quà tặng</Label>
-                <Input value={d.giftProduct ?? ""} onChange={(e) => up({ giftProduct: e.target.value })} />
+                <Label htmlFor="of-3">Sản phẩm quà tặng</Label>
+                <Input id="of-3" value={d.giftProduct ?? ""} onChange={(e) => up({ giftProduct: e.target.value })} />
               </div>
               <div className="space-y-1">
-                <Label>Số điểm đổi</Label>
-                <Input type="number" min={1} value={d.cost ?? ""} onChange={(e) => up({ cost: Number(e.target.value) })} />
+                <Label htmlFor="of-4">Số điểm đổi</Label>
+                <Input id="of-4" type="number" min={1} value={d.cost ?? ""} onChange={(e) => up({ cost: Number(e.target.value) })} />
               </div>
             </div>
           ) : (
@@ -121,12 +121,12 @@ export function OfferEditor({ open, onOpenChange, kind, offer }: { open: boolean
           {!birthday && (
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <Label>Bắt đầu</Label>
-                <Input type="date" value={toDate(d.startAt)} onChange={(e) => up({ startAt: fromDate(e.target.value) })} />
+                <Label htmlFor="of-5">Bắt đầu</Label>
+                <Input id="of-5" type="date" value={toDate(d.startAt)} onChange={(e) => up({ startAt: fromDate(e.target.value) })} />
               </div>
               <div className="space-y-1">
-                <Label>Kết thúc (hạn sử dụng)</Label>
-                <Input type="date" value={toDate(d.endAt)} onChange={(e) => up({ endAt: fromDate(e.target.value, true) })} />
+                <Label htmlFor="of-6">Kết thúc (hạn sử dụng)</Label>
+                <Input id="of-6" type="date" value={toDate(d.endAt)} onChange={(e) => up({ endAt: fromDate(e.target.value, true) })} />
               </div>
             </div>
           )}

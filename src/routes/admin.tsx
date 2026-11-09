@@ -1,6 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Gift, Hourglass, Star, Ticket, Users } from "lucide-react";
 
+import { OfferEditor } from "@/components/admin/OfferEditor";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { useState } from "react";
 import { PointsTierConfig } from "@/components/admin/PointsTierConfig";
 import { ExceptionControls, ResetDemoButton, SystemLog } from "@/components/demo/DemoControls";
 import { PrototypeNav } from "@/components/demo/PrototypeNav";
@@ -8,7 +12,7 @@ import { TierBadge } from "@/components/loyalty/TierBadge";
 import { formatDate, formatPoints } from "@/lib/format";
 import { formatDiscount, tierLabel } from "@/lib/loyalty/engine";
 import { useLoyalty } from "@/lib/loyalty/store";
-import type { Offer } from "@/lib/loyalty/types";
+import type { Offer, OfferKind } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin")({
@@ -28,7 +32,8 @@ export const Route = createFileRoute("/admin")({
 const CHANNEL: Record<string, string> = { pos: "Tại quầy", app: "Tự đăng ký app", seed: "Có sẵn" };
 
 function AdminPage() {
-  const { state } = useLoyalty();
+  const { state, actions } = useLoyalty();
+  const [editor, setEditor] = useState<{ kind: OfferKind; offer?: Offer | undefined; key: number } | null>(null);
   const totalBalance = state.customers.reduce((s, c) => s + c.balance, 0);
   const vouchersOut = state.customerOffers.filter((o) => o.kind === "voucher").length;
   const couponsOut = state.customerOffers.filter((o) => o.kind === "coupon").length;
@@ -103,9 +108,15 @@ function AdminPage() {
             </section>
 
             <section className="rounded-3xl border border-border bg-card p-4 shadow-soft">
-              <h2 className="mb-3 font-display text-lg font-bold">Ưu đãi đang cấu hình</h2>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold">Quản lý voucher & coupon</h2>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setEditor({ kind: "coupon", key: Date.now() })}>+ Coupon giảm giá</Button>
+                  <Button size="sm" onClick={() => setEditor({ kind: "voucher", key: Date.now() })}>+ Voucher quà tặng</Button>
+                </div>
+              </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] text-sm">
+                <table className="w-full min-w-[900px] text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr className="border-b border-border">
                       <th className="py-2 font-medium">Ưu đãi</th>
@@ -114,6 +125,8 @@ function AdminPage() {
                       <th className="py-2 font-medium">Hạng áp dụng</th>
                       <th className="py-2 font-medium">Thời gian</th>
                       <th className="py-2 text-right font-medium">Số lượng</th>
+                      <th className="py-2 text-right font-medium">Đang chạy</th>
+                      <th className="py-2" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -135,6 +148,12 @@ function AdminPage() {
                         <td className="py-2.5 text-right">
                           <StockChip offer={o} />
                         </td>
+                        <td className="py-2.5 text-right">
+                          <Switch aria-label={`Bật/tắt ${o.name}`} checked={o.status === "active"} onCheckedChange={(v) => actions.setOfferStatus(o.id, v ? "active" : "stopped")} />
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <Button size="sm" variant="ghost" onClick={() => setEditor({ kind: o.kind, offer: o, key: Date.now() })}>Sửa</Button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -142,6 +161,7 @@ function AdminPage() {
               </div>
             </section>
 
+            {editor && <OfferEditor key={editor.key} open onOpenChange={(v) => !v && setEditor(null)} kind={editor.kind} offer={editor.offer} />}
             <SystemLog />
           </div>
 

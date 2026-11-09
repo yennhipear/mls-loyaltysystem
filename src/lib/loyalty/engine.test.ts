@@ -426,3 +426,26 @@ describe("UC-04 / UC-06", () => {
     expect(r.state.notifications.length).toBeGreaterThanOrEqual(before);
   });
 });
+
+import { saveOffer, setOfferStatus, validateOffer } from "./engine";
+import { createSeedState as seedForOffers } from "./seed";
+describe("UC-05/UC-09 admin offers", () => {
+  const base = { kind: "coupon" as const, name: "Giảm 10%", description: "", emoji: "🏷️", tiers: ["member" as const], discount: { type: "percent" as const, value: 10 }, occasion: "other" as const, startAt: "2026-11-01T00:00:00Z", endAt: "2026-11-30T00:00:00Z", stock: 10 };
+  it("rejects percent over 100 and end before start", () => {
+    expect(validateOffer({ ...base, discount: { type: "percent", value: 120 } })).toMatch(/100%/);
+    expect(validateOffer({ ...base, endAt: "2026-10-01T00:00:00Z" })).toMatch(/sau ngày bắt đầu/);
+    expect(validateOffer({ ...base, tiers: [] })).toMatch(/hạng/);
+  });
+  it("voucher needs positive integer points", () => {
+    expect(validateOffer({ ...base, kind: "voucher", giftProduct: "Ly", cost: 0 })).toMatch(/điểm/);
+  });
+  it("creates, edits and pauses an offer", () => {
+    const r = saveOffer(seedForOffers(), base);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const edited = saveOffer(r.state, { ...r.offer, stock: null });
+    expect(edited.ok && edited.state.offers.find((o) => o.id === r.offer.id)?.stock).toBe(null);
+    const paused = setOfferStatus(r.state, r.offer.id, "stopped");
+    expect(paused.offers.find((o) => o.id === r.offer.id)?.status).toBe("stopped");
+  });
+});
