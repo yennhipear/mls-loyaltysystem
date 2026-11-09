@@ -13,7 +13,7 @@ import type { Offer, OfferKind, TierId } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
 const toDate = (iso?: string) => (iso ? iso.slice(0, 10) : "");
-const fromDate = (d: string, end = false) => (d ? new Date(`${d}T${end ? "23:59:59" : "00:00:00"}+07:00`).toISOString() : undefined);
+const fromDate = (d: string, end = false) => (d ? new Date(`${d}T${end ? "23:59:59" : "00:00:00"}+07:00`).toISOString() : "");
 
 function blank(kind: OfferKind): OfferDraft {
   const today = new Date().toISOString().slice(0, 10);
