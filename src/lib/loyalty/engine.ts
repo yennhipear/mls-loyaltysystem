@@ -1036,3 +1036,19 @@ export function setOfferStatus(state: LoyaltyState, offerId: string, status: Off
   const next = { ...state, offers: state.offers.map((x) => (x.id === offerId ? { ...x, status } : x)) };
   return log(next, o.kind === "voucher" ? "UC-09" : "UC-05", `${status === "stopped" ? "Tạm dừng" : "Mở lại"} "${o.name}"`, status === "stopped" ? "warn" : "info", now);
 }
+
+/** BR-16 — an offer may be deleted only if no customer has redeemed/saved it; otherwise only stop it. */
+export function deleteBlockReason(state: LoyaltyState, offerId: string): string | null {
+  const o = state.offers.find((x) => x.id === offerId);
+  if (!o) return "Ưu đãi không tồn tại";
+  if (!state.customerOffers.some((c) => c.offerId === offerId)) return null;
+  return o.kind === "voucher" ? "Đã có khách đổi, chỉ có thể Dừng" : "Đã có khách lưu, chỉ có thể Dừng";
+}
+
+export function deleteOffer(state: LoyaltyState, offerId: string, now = new Date()): { ok: true; state: LoyaltyState } | { ok: false; state: LoyaltyState; error: string } {
+  const error = deleteBlockReason(state, offerId);
+  if (error) return { ok: false, state, error };
+  const o = state.offers.find((x) => x.id === offerId)!;
+  const next = { ...state, offers: state.offers.filter((x) => x.id !== offerId) };
+  return { ok: true, state: log(next, o.kind === "voucher" ? "UC-09" : "UC-05", `Xoá ${o.kind === "voucher" ? "voucher" : "coupon"} "${o.name}"`, "warn", now) };
+}

@@ -10,7 +10,50 @@ import { ExceptionControls, ResetDemoButton, SystemLog } from "@/components/demo
 import { PrototypeNav } from "@/components/demo/PrototypeNav";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { formatDate, formatPoints } from "@/lib/format";
-import { formatDiscount, tierLabel } from "@/lib/loyalty/engine";
+import { deleteBlockReason, formatDiscount, tierLabel } from "@/lib/loyalty/engine";
+import { toast } from "sonner";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+
+function DeleteOfferButton({ offer }: { offer: Offer }) {
+  const { state, actions } = useLoyalty();
+  const blocked = deleteBlockReason(state, offer.id);
+  if (blocked) {
+    return (
+      <span title={blocked} className="inline-flex flex-col items-end">
+        <Button size="sm" variant="ghost" disabled aria-label={`Xoá ${offer.name}`}>Xoá</Button>
+        <span className="max-w-[9rem] text-right text-[10px] leading-tight text-muted-foreground">{blocked}</span>
+      </span>
+    );
+  }
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive">Xoá</Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Xoá “{offer.name}”?</AlertDialogTitle>
+          <AlertDialogDescription>Chưa có khách nào {offer.kind === "voucher" ? "đổi" : "lưu"} ưu đãi này. Thao tác xoá không thể hoàn tác.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Huỷ</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              const r = actions.deleteOffer(offer.id);
+              if (r.ok) toast.success(`Đã xoá “${offer.name}”`);
+              else toast.error(r.error);
+            }}
+          >
+            Xoá
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 import { useLoyalty } from "@/lib/loyalty/store";
 import type { Offer, OfferKind } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
@@ -152,7 +195,10 @@ function AdminPage() {
                           <Switch aria-label={`Bật/tắt ${o.name}`} checked={o.status === "active"} onCheckedChange={(v) => actions.setOfferStatus(o.id, v ? "active" : "stopped")} />
                         </td>
                         <td className="py-2.5 text-right">
-                          <Button size="sm" variant="ghost" onClick={() => setEditor({ kind: o.kind, offer: o, key: Date.now() })}>Sửa</Button>
+                          <div className="flex justify-end gap-1">
+                            <Button size="sm" variant="ghost" onClick={() => setEditor({ kind: o.kind, offer: o, key: Date.now() })}>Sửa</Button>
+                            <DeleteOfferButton offer={o} />
+                          </div>
                         </td>
                       </tr>
                     ))}

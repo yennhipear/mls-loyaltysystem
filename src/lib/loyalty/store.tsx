@@ -135,6 +135,12 @@ export function createStore() {
         if (res.ok) set(res.state);
         return res;
       },
+      /** BR-16 — delete only when no customer has redeemed/saved it */
+      deleteOffer(offerId: string) {
+        const res = engine.deleteOffer(get(), offerId);
+        if (res.ok) set(res.state);
+        return res;
+      },
       setOfferStatus(offerId: string, status: "active" | "stopped") {
         set(engine.setOfferStatus(get(), offerId, status));
       },
