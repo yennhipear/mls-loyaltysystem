@@ -452,7 +452,7 @@ describe("UC-05/UC-09 admin offers", () => {
 
 import { claimOffer as claimForDelete, deleteOffer } from "./engine";
 describe("BR-16 delete offer", () => {
-  const draft = { kind: "coupon" as const, name: "Xoá thử", description: "", emoji: "🏷️", tiers: ["member" as const, "silver" as const, "gold" as const, "diamond" as const], discount: { type: "amount" as const, value: 10000 }, occasion: "other" as const, startAt: "2026-01-01T00:00:00Z", endAt: "2026-12-31T00:00:00Z", stock: null };
+  const draft = { kind: "coupon" as const, name: "Xoá thử", description: "", emoji: "🏷️", tiers: ["member" as const, "silver" as const, "gold" as const, "vip" as const], discount: { type: "amount" as const, value: 10000 }, occasion: "other" as const, startAt: "2026-01-01T00:00:00Z", endAt: "2026-12-31T00:00:00Z", stock: null };
   it("deletes an offer nobody has saved, with a log entry", () => {
     const r = saveOffer(seedForOffers(), draft);
     if (!r.ok) throw new Error();
