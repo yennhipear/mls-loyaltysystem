@@ -23,3 +23,10 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Admin: tab Điểm & hạng / Kho ưu đãi (Voucher, Coupon) / Thành viên / Nhật ký
 - [x] POS giao diện sáng và căn đều nút Sửa/Xoá tại Admin
 - [x] Kiểm tra các trang và thao tác trên màn hình
+
+## Cập nhật theo ảnh quản trị và header
+- [ ] Kho ưu đãi: tìm kiếm, lọc, trạng thái rõ ràng và thao tác căn đều
+- [ ] Giao dịch điểm: bảng toàn bộ thành viên, tìm kiếm và lọc loại
+- [ ] Thành viên: cột SĐT riêng; theo dõi ngày hết hạn điểm (chỉ đọc)
+- [ ] Header giống bố cục tham khảo, trang chủ chọn vai trò gọn hơn
+- [ ] Kiểm tra các thao tác và màn hình nhỏ
