@@ -17,3 +17,9 @@
 - [x] Đợt 1 — UC-10: POS quét QR voucher/coupon, tối đa 1 coupon/hoá đơn, đánh dấu Đã dùng, từ chối mã hết hạn/đã dùng/sai, lỗi kết nối
 
 PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chung coupon + voucher.
+
+## Giao diện theo phản hồi mới
+- [x] Trang chủ chọn vai trò, bỏ tổng quan demo kết hợp
+- [x] Admin: tab Điểm & hạng / Kho ưu đãi (Voucher, Coupon) / Thành viên / Nhật ký
+- [x] POS giao diện sáng và căn đều nút Sửa/Xoá tại Admin
+- [x] Kiểm tra các trang và thao tác trên màn hình

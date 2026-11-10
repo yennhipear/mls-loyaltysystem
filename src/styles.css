@@ -107,11 +107,11 @@
   --input: oklch(0.87 0.02 90);
   --ring: oklch(0.55 0.1 160);
 
-  /* POS terminal surface (dark counter screen) */
-  --pos: oklch(0.22 0.03 170);
-  --pos-foreground: oklch(0.95 0.015 90);
-  --pos-muted: oklch(0.28 0.03 170);
-  --pos-border: oklch(0.34 0.03 170);
+  /* Light counter screen */
+  --pos: oklch(0.995 0.002 165);
+  --pos-foreground: var(--foreground);
+  --pos-muted: oklch(0.96 0.012 165);
+  --pos-border: var(--border);
 
   /* Tier palette */
   --tier-member: oklch(0.9 0.02 120);
@@ -185,7 +185,7 @@
 
 @utility font-display {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
 }
 
 @utility bg-brand {

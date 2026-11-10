@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Gift, Hourglass, Star, Ticket, Users } from "lucide-react";
+import { Gift, Hourglass, Star, Ticket, Users, Pencil, Trash2, Settings2, ScrollText } from "lucide-react";
 
 import { OfferEditor } from "@/components/admin/OfferEditor";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useState } from "react";
 import { PointsTierConfig } from "@/components/admin/PointsTierConfig";
 import { ExceptionControls, ResetDemoButton, SystemLog } from "@/components/demo/DemoControls";
@@ -22,16 +24,20 @@ function DeleteOfferButton({ offer }: { offer: Offer }) {
   const blocked = deleteBlockReason(state, offer.id);
   if (blocked) {
     return (
-      <span title={blocked} className="inline-flex flex-col items-end">
-        <Button size="sm" variant="ghost" disabled aria-label={`Xoá ${offer.name}`}>Xoá</Button>
-        <span className="max-w-[9rem] text-right text-[10px] leading-tight text-muted-foreground">{blocked}</span>
-      </span>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0} aria-label={blocked} className="inline-flex size-9 items-center justify-center">
+            <Button size="icon" variant="ghost" className="size-9" disabled aria-label={`Xoá ${offer.name}`}><Trash2 className="size-4" /></Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{blocked}</TooltipContent>
+      </Tooltip>
     );
   }
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
-        <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive">Xoá</Button>
+        <Button size="icon" variant="ghost" className="size-9 text-destructive hover:text-destructive" aria-label={`Xoá ${offer.name}`} title={`Xoá ${offer.name}`}><Trash2 className="size-4" /></Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -77,6 +83,8 @@ const CHANNEL: Record<string, string> = { pos: "Tại quầy", app: "Tự đăng
 function AdminPage() {
   const { state, actions } = useLoyalty();
   const [editor, setEditor] = useState<{ kind: OfferKind; offer?: Offer | undefined; key: number } | null>(null);
+  const [adminTab, setAdminTab] = useState("points");
+  const [offerKind, setOfferKind] = useState<OfferKind>("voucher");
   const totalBalance = state.customers.reduce((s, c) => s + c.balance, 0);
   const vouchersOut = state.customerOffers.filter((o) => o.kind === "voucher").length;
   const couponsOut = state.customerOffers.filter((o) => o.kind === "coupon").length;
@@ -107,11 +115,18 @@ function AdminPage() {
           ))}
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="min-w-0 space-y-6">
-            <PointsTierConfig />
+        <TooltipProvider>
+        <Tabs value={adminTab} onValueChange={setAdminTab} className="min-w-0">
+          <TabsList aria-label="Quản trị chương trình" className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4">
+            <TabsTrigger value="points" className="gap-2 py-3"><Settings2 className="size-4 shrink-0" />Điểm & hạng</TabsTrigger>
+            <TabsTrigger value="offers" className="gap-2 py-3"><Gift className="size-4 shrink-0" />Kho ưu đãi</TabsTrigger>
+            <TabsTrigger value="members" className="gap-2 py-3"><Users className="size-4 shrink-0" />Thành viên</TabsTrigger>
+            <TabsTrigger value="logs" className="gap-2 py-3"><ScrollText className="size-4 shrink-0" />Nhật ký hệ thống</TabsTrigger>
+          </TabsList>
+          <TabsContent value="points" forceMount className="mt-6 data-[state=inactive]:hidden"><PointsTierConfig /></TabsContent>
+          <TabsContent value="members" forceMount className="mt-6 data-[state=inactive]:hidden">
 
-            <section className="rounded-3xl border border-border bg-card p-4 shadow-soft">
+            <section className="min-w-0 py-2">
               <h2 className="mb-3 font-display text-lg font-bold">Thành viên</h2>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-sm">
@@ -150,14 +165,19 @@ function AdminPage() {
               </div>
             </section>
 
-            <section className="rounded-3xl border border-border bg-card p-4 shadow-soft">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-display text-lg font-bold">Quản lý voucher & coupon</h2>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setEditor({ kind: "coupon", key: Date.now() })}>+ Coupon giảm giá</Button>
-                  <Button size="sm" onClick={() => setEditor({ kind: "voucher", key: Date.now() })}>+ Voucher quà tặng</Button>
-                </div>
+          </TabsContent>
+          <TabsContent value="offers" forceMount className="mt-6 data-[state=inactive]:hidden">
+            <section className="min-w-0 py-2">
+              <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                <h2 className="min-w-0 font-display text-lg font-bold">Kho ưu đãi</h2>
+                <Button size="sm" onClick={() => setEditor({ kind: offerKind, key: Date.now() })}>+ {offerKind === "voucher" ? "Voucher quà tặng" : "Coupon giảm giá"}</Button>
               </div>
+              <Tabs value={offerKind} onValueChange={(value) => { if (value === "voucher" || value === "coupon") setOfferKind(value); }}>
+                <TabsList aria-label="Loại ưu đãi" className="mb-4 h-auto w-full justify-start gap-1 sm:w-auto">
+                  <TabsTrigger value="voucher" className="gap-2 py-2"><Gift className="size-4" />Voucher quà tặng ({state.offers.filter(o => o.kind === "voucher").length})</TabsTrigger>
+                  <TabsTrigger value="coupon" className="gap-2 py-2"><Ticket className="size-4" />Coupon giảm giá ({state.offers.filter(o => o.kind === "coupon").length})</TabsTrigger>
+                </TabsList>
+              </Tabs>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[900px] text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
@@ -169,11 +189,11 @@ function AdminPage() {
                       <th className="py-2 font-medium">Thời gian</th>
                       <th className="py-2 text-right font-medium">Số lượng</th>
                       <th className="py-2 text-right font-medium">Đang chạy</th>
-                      <th className="py-2" />
+                      <th className="w-24 py-2 text-center font-medium">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {state.offers.map((o) => (
+                    {state.offers.filter((o) => o.kind === offerKind).map((o) => (
                       <tr key={o.id}>
                         <td className="py-2.5">
                           <span className="mr-2" aria-hidden>
@@ -195,8 +215,8 @@ function AdminPage() {
                           <Switch aria-label={`Bật/tắt ${o.name}`} checked={o.status === "active"} onCheckedChange={(v) => actions.setOfferStatus(o.id, v ? "active" : "stopped")} />
                         </td>
                         <td className="py-2.5 text-right">
-                          <div className="flex justify-end gap-1">
-                            <Button size="sm" variant="ghost" onClick={() => setEditor({ kind: o.kind, offer: o, key: Date.now() })}>Sửa</Button>
+                          <div className="grid grid-cols-[36px_36px] items-center justify-end gap-1">
+                            <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="size-9" aria-label={`Sửa ${o.name}`} onClick={() => setEditor({ kind: o.kind, offer: o, key: Date.now() })}><Pencil className="size-4" /></Button></TooltipTrigger><TooltipContent>Sửa {o.name}</TooltipContent></Tooltip>
                             <DeleteOfferButton offer={o} />
                           </div>
                         </td>
@@ -207,17 +227,17 @@ function AdminPage() {
               </div>
             </section>
 
-            {editor && <OfferEditor key={editor.key} open onOpenChange={(v) => !v && setEditor(null)} kind={editor.kind} offer={editor.offer} />}
+          </TabsContent>
+          <TabsContent value="logs" forceMount className="mt-6 space-y-6 data-[state=inactive]:hidden">
             <SystemLog />
-          </div>
-
-          <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
-            <div className="rounded-3xl border border-border bg-card p-4 shadow-soft">
-              <ExceptionControls />
-            </div>
-            <ResetDemoButton />
-          </aside>
-        </div>
+            <details className="border-t border-border py-4">
+              <summary className="cursor-pointer text-sm font-medium text-muted-foreground">Công cụ kiểm thử demo</summary>
+              <div className="mt-4 max-w-lg space-y-4"><ExceptionControls /><ResetDemoButton /></div>
+            </details>
+          </TabsContent>
+        </Tabs>
+        {editor && <OfferEditor key={editor.key} open onOpenChange={(v) => !v && setEditor(null)} kind={editor.kind} offer={editor.offer} />}
+        </TooltipProvider>
       </main>
     </div>
   );

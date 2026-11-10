@@ -1,105 +1,41 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Gift, Store, UserPlus } from "lucide-react";
-
-import { CustomerApp } from "@/components/app/CustomerApp";
-import { DemoControls, SystemLog } from "@/components/demo/DemoControls";
-import { PosTerminal } from "@/components/pos/PosTerminal";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ArrowUpRight, Smartphone, Store, LayoutGrid } from "lucide-react";
 import { PrototypeNav } from "@/components/demo/PrototypeNav";
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "MLS Loyalty — Prototype tích điểm, ưu đãi & đăng ký" },
-      {
-        name: "description",
-        content:
-          "Prototype click được cho tích điểm tại quầy (UC-01), nhận ưu đãi voucher/coupon (UC-02) và đăng ký thành viên (UC-03) của MLS Loyalty.",
-      },
-      { property: "og:title", content: "MLS Loyalty — Prototype tích điểm, ưu đãi & đăng ký" },
-      {
-        property: "og:description",
-        content:
-          "Mô phỏng POS tại quầy và app khách hàng của chương trình khách hàng thân thiết MLS.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: Index,
+  head: () => ({ meta: [
+    { title: "MLS Loyalty — App khách hàng, POS và Quản trị" },
+    { name: "description", content: "Chọn App khách hàng, POS tại quầy hoặc Quản trị chương trình MLS Loyalty." },
+    { property: "og:title", content: "MLS Loyalty — Chọn giao diện" },
+    { property: "og:description", content: "Các giao diện riêng cho khách hàng, thu ngân và quản trị chương trình MLS Loyalty." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary_large_image" },
+  ] }),
+  component: HomePage,
 });
-
-const FLOWS = [
-  {
-    icon: Store,
-    title: "1 · Tích điểm khi mua hàng",
-    ref: "UC-01",
-    steps: ["POS: “Quét QR trên app” hoặc tra SĐT/tên", "Chạm sản phẩm để thêm vào hoá đơn", "Hoàn tất thanh toán → điểm vào app"],
-  },
-  {
-    icon: Gift,
-    title: "2 · Nhận ưu đãi",
-    ref: "UC-02",
-    steps: ["App: mục “Ưu đãi”, lọc theo loại", "Voucher: Đổi → Xác nhận (trừ điểm)", "Coupon: Lưu miễn phí → Ưu đãi của tôi"],
-  },
-  {
-    icon: UserPlus,
-    title: "3 · Đăng ký thành viên",
-    ref: "UC-03",
-    steps: ["POS: “Đăng ký thành viên mới”", "Hoặc app: chọn “Khách mới” → OTP", "Nhận mã thành viên, hạng Thành viên"],
-  },
-];
-
-function Index() {
-  return (
-    <div className="min-h-screen bg-paper">
-      <PrototypeNav />
-      <header className="mx-auto flex max-w-[1400px] flex-wrap items-end justify-between gap-4 px-6 pb-4 pt-6">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-muted-foreground">
-            Prototype · BRD v2.0
-          </p>
-          <h1 className="font-display text-3xl font-extrabold md:text-4xl">
-            MLS Loyalty <span className="text-primary-glow">— tích điểm & ưu đãi</span>
-          </h1>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-3">
-          {FLOWS.map((f) => (
-            <div
-              key={f.ref}
-              className="rounded-2xl border border-border bg-card/80 p-3 shadow-soft backdrop-blur"
-            >
-              <p className="flex items-center gap-1.5 text-sm font-semibold">
-                <f.icon className="size-4 text-primary" /> {f.title}
-              </p>
-              <ol className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-                {f.steps.map((s, i) => (
-                  <li key={s}>
-                    <span className="font-semibold text-foreground">{i + 1}.</span> {s}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ))}
-        </div>
+const ROLES = [
+  { to: "/app", icon: Smartphone, title: "App khách hàng", label: "Thành viên", items: ["Điểm thưởng & hạng thành viên", "Voucher quà tặng & coupon", "Mã QR & lịch sử điểm"] },
+  { to: "/pos", icon: Store, title: "POS tại quầy", label: "Nhân viên bán hàng", items: ["Khách hàng & hoá đơn", "Tích điểm & áp dụng ưu đãi", "Trả hàng & đăng ký thành viên"] },
+  { to: "/admin", icon: LayoutGrid, title: "Quản trị", label: "Quản trị viên", items: ["Điểm & hạng thành viên", "Kho voucher & coupon", "Thành viên & nhật ký hệ thống"] },
+] as const;
+function HomePage() {
+  return <div className="min-h-screen bg-paper">
+    <PrototypeNav />
+    <main className="mx-auto max-w-[1400px] px-5 py-12 sm:px-8 sm:py-16">
+      <header className="mb-10 max-w-3xl">
+        <p className="mb-4 text-xs font-semibold uppercase tracking-widest text-primary">MLS · Loyalty Program</p>
+        <h1 className="font-display text-4xl font-extrabold leading-tight sm:text-5xl">MLS Loyalty</h1>
+        <p className="mt-4 text-lg text-muted-foreground">Mua tại quầy, điểm về tức thì.</p>
       </header>
-
-      <main className="mx-auto grid max-w-[1400px] gap-6 px-6 pb-10 xl:grid-cols-[minmax(0,1fr)_390px]">
-        <div className="min-w-0 space-y-6">
-          <section aria-label="POS tại quầy" className="xl:h-[700px]">
-            <PosTerminal />
-          </section>
-          <div className="grid gap-6 md:grid-cols-[300px_minmax(0,1fr)]">
-            <DemoControls />
-            <SystemLog />
-          </div>
-        </div>
-        <aside aria-label="App khách hàng" className="xl:sticky xl:top-6 xl:self-start">
-          <p className="mb-2 text-center text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            App khách hàng
-          </p>
-          <CustomerApp />
-        </aside>
-      </main>
-    </div>
-  );
+      <div className="grid gap-5 md:grid-cols-3">
+        {ROLES.map(role => <Link key={role.to} to={role.to} className="group flex min-w-0 flex-col rounded-lg border border-border bg-card p-6 shadow-soft transition hover:border-primary hover:shadow-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <div className="mb-8 flex items-center justify-between"><span className="grid size-14 place-items-center rounded-full bg-secondary text-primary"><role.icon className="size-6" /></span><ArrowUpRight className="size-5 text-muted-foreground transition group-hover:text-primary" /></div>
+          <p className="mb-2 text-xs font-medium text-muted-foreground">{role.label}</p>
+          <h2 className="font-display text-2xl font-bold">{role.title}</h2>
+          <ul className="mt-4 space-y-2 text-sm text-muted-foreground">{role.items.map(item => <li key={item}>{item}</li>)}</ul>
+          <span className="mt-8 font-mono text-sm text-primary">{role.to}</span>
+        </Link>)}
+      </div>
+    </main>
+  </div>;
 }

@@ -246,10 +246,10 @@ export function PosTerminal() {
   return (
     <div className="@container flex h-full flex-col overflow-hidden rounded-3xl bg-pos text-pos-foreground shadow-elevated">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-pos-border px-5 py-3">
-        <div className="flex items-center gap-3">
-          <div className="grid size-9 place-items-center rounded-xl bg-accent font-display text-sm font-extrabold text-accent-foreground">POS</div>
-          <div>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-pos-border px-4 py-3 max-sm:grid-cols-1 sm:flex sm:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent font-display text-sm font-extrabold text-accent-foreground">POS</div>
+          <div className="min-w-0">
             <p className="font-display text-base font-bold leading-tight">MLS POS · Chi nhánh Quận 1</p>
             <p className="text-xs text-pos-foreground/60">Thu ngân: Phạm Minh An · Quầy 02</p>
           </div>
@@ -261,7 +261,7 @@ export function PosTerminal() {
         <div
           className={cn(
             "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium",
-            state.settings.loyaltyOffline ? "bg-destructive/20 text-destructive-foreground" : "bg-success/20 text-success-foreground",
+            state.settings.loyaltyOffline ? "bg-destructive/10 text-destructive" : "bg-secondary text-primary",
           )}
         >
           {state.settings.loyaltyOffline ? <CloudOff className="size-3.5" /> : <span className="size-2 rounded-full bg-success" />}
@@ -297,7 +297,7 @@ export function PosTerminal() {
                 <span className="text-2xl">{p.emoji}</span>
                 <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{p.name}</p>
                 <p className="mt-1 text-xs text-pos-foreground/60">{p.category}</p>
-                <p className="mt-1 font-display text-sm font-bold text-accent tabular">{formatVND(p.price)}</p>
+                <p className="mt-1 font-display text-sm font-bold text-primary tabular">{formatVND(p.price)}</p>
                 {cart[p.id] && (
                   <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-accent text-xs font-bold text-accent-foreground">
                     {cart[p.id]}
@@ -405,7 +405,7 @@ export function PosTerminal() {
                   <div role="alert" className="rounded-xl border border-accent/40 bg-accent/10 p-2 text-xs">
                     <p>{regError.reason === "duplicate" && regError.existing ? `${REG_ERR.duplicate} Tài khoản: ${regError.existing.name} (${regError.existing.memberCode}).` : REG_ERR[regError.reason]}</p>
                     {regError.existing && (
-                      <button type="button" className="mt-1 font-semibold text-accent underline" onClick={() => select(regError.existing!, "UC-03 EF-01")}>
+                      <button type="button" className="mt-1 font-semibold text-primary underline" onClick={() => { if (regError.existing) select(regError.existing, "UC-03 EF-01"); }}>
                         Tra cứu tài khoản hiện có
                       </button>
                     )}
@@ -565,7 +565,7 @@ export function PosTerminal() {
                   <span className="text-pos-foreground/60">
                     Điểm dự kiến ({formatPoints(state.settings.earnRate)}đ = 1 điểm{discount > 0 ? ", tính trên tạm tính" : ""})
                   </span>
-                  <span className="font-semibold text-accent tabular">+{estimate}</span>
+                  <span className="shrink-0 font-semibold text-primary tabular">+{estimate}</span>
                 </div>
               )}
             </div>
