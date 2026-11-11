@@ -28,6 +28,8 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-navigation: var(--navigation);
+  --color-navigation-foreground: var(--navigation-foreground);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-glow: var(--primary-glow);
   --color-secondary: var(--secondary);
@@ -89,6 +91,8 @@
   --popover: oklch(0.99 0.006 85);
   --popover-foreground: oklch(0.24 0.035 165);
   --primary: oklch(0.39 0.075 165);
+  --navigation: oklch(0.51 0.13 25);
+  --navigation-foreground: oklch(0.99 0.006 85);
   --primary-foreground: oklch(0.97 0.015 85);
   --primary-glow: oklch(0.55 0.1 160);
   --secondary: oklch(0.93 0.025 120);
@@ -249,4 +253,12 @@
     color: var(--color-foreground);
     font-family: var(--font-sans);
   }
+}
+
+@layer components {
+  .admin-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .admin-table { width: 100%; font-size: 0.875rem; text-align: left; }
+  .admin-table th { padding: 16px; font-weight: 600; color: var(--muted-foreground); background: var(--muted); white-space: nowrap; }
+  .admin-table td { padding: 18px 16px; border-top: 1px solid var(--border); }
+  .admin-table tbody tr:hover { background: color-mix(in oklab, var(--muted) 35%, transparent); }
 }

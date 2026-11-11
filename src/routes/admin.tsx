@@ -1,9 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Gift, Hourglass, Star, Ticket, Users, Pencil, Trash2, Settings2, ScrollText } from "lucide-react";
+import { Gift, Hourglass, Star, Ticket, Users, Pencil, Trash2, Settings2, ScrollText, ArrowLeftRight, CalendarClock, Search, Pause, Play, Plus } from "lucide-react";
 
 import { OfferEditor } from "@/components/admin/OfferEditor";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TransactionsPanel } from "@/components/admin/TransactionsPanel";
+import { ExpiryPanel } from "@/components/admin/ExpiryPanel";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useState } from "react";
@@ -83,8 +86,14 @@ const CHANNEL: Record<string, string> = { pos: "Tại quầy", app: "Tự đăng
 function AdminPage() {
   const { state, actions } = useLoyalty();
   const [editor, setEditor] = useState<{ kind: OfferKind; offer?: Offer | undefined; key: number } | null>(null);
-  const [adminTab, setAdminTab] = useState("points");
-  const [offerKind, setOfferKind] = useState<OfferKind>("voucher");
+  const [adminTab, setAdminTab] = useState("transactions");
+  const [offerKind, setOfferKind] = useState("all");
+  const [offerQuery, setOfferQuery] = useState("");
+  const [offerStatus, setOfferStatus] = useState("all");
+  const [memberQuery, setMemberQuery] = useState("");
+  const statusOf = (o: Offer) => o.status === "stopped" ? "stopped" : o.endAt && Date.parse(o.endAt) < Date.now() ? "expired" : o.stock === 0 ? "empty" : o.startAt && Date.parse(o.startAt) > Date.now() ? "upcoming" : "active";
+  const statusLabels: Record<string, string> = { active: "Đang diễn ra", stopped: "Đã dừng", expired: "Hết hạn", empty: "Hết số lượng", upcoming: "Sắp diễn ra" };
+  const visibleOffers = state.offers.filter(o => (offerKind === "all" || o.kind === offerKind) && (offerStatus === "all" || statusOf(o) === offerStatus) && o.name.toLocaleLowerCase("vi").includes(offerQuery.toLocaleLowerCase("vi")));
   const totalBalance = state.customers.reduce((s, c) => s + c.balance, 0);
   const vouchersOut = state.customerOffers.filter((o) => o.kind === "voucher").length;
   const couponsOut = state.customerOffers.filter((o) => o.kind === "coupon").length;
@@ -117,22 +126,28 @@ function AdminPage() {
 
         <TooltipProvider>
         <Tabs value={adminTab} onValueChange={setAdminTab} className="min-w-0">
-          <TabsList aria-label="Quản trị chương trình" className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4">
+          <TabsList aria-label="Quản trị chương trình" className="grid h-auto w-full grid-cols-2 gap-1 p-1 md:grid-cols-3 xl:grid-cols-6">
+            <TabsTrigger value="transactions" className="gap-2 py-3"><ArrowLeftRight className="size-4 shrink-0" />Giao dịch điểm</TabsTrigger>
             <TabsTrigger value="points" className="gap-2 py-3"><Settings2 className="size-4 shrink-0" />Điểm & hạng</TabsTrigger>
             <TabsTrigger value="offers" className="gap-2 py-3"><Gift className="size-4 shrink-0" />Kho ưu đãi</TabsTrigger>
             <TabsTrigger value="members" className="gap-2 py-3"><Users className="size-4 shrink-0" />Thành viên</TabsTrigger>
+            <TabsTrigger value="expiry" className="gap-2 py-3"><CalendarClock className="size-4 shrink-0" />Hết hạn điểm</TabsTrigger>
             <TabsTrigger value="logs" className="gap-2 py-3"><ScrollText className="size-4 shrink-0" />Nhật ký hệ thống</TabsTrigger>
           </TabsList>
+          <TabsContent value="transactions" forceMount className="mt-6 data-[state=inactive]:hidden"><TransactionsPanel /></TabsContent>
+          <TabsContent value="expiry" forceMount className="mt-6 data-[state=inactive]:hidden"><ExpiryPanel /></TabsContent>
           <TabsContent value="points" forceMount className="mt-6 data-[state=inactive]:hidden"><PointsTierConfig /></TabsContent>
           <TabsContent value="members" forceMount className="mt-6 data-[state=inactive]:hidden">
 
             <section className="min-w-0 py-2">
               <h2 className="mb-3 font-display text-lg font-bold">Thành viên</h2>
+              <Input aria-label="Tìm thành viên" placeholder="Tên, SĐT hoặc mã thành viên…" value={memberQuery} onChange={e => setMemberQuery(e.target.value)} className="mb-4 max-w-lg" />
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr className="border-b border-border">
                       <th className="py-2 font-medium">Khách hàng</th>
+                      <th className="py-2 font-medium">SĐT</th>
                       <th className="py-2 font-medium">Mã thành viên</th>
                       <th className="py-2 font-medium">Hạng</th>
                       <th className="py-2 text-right font-medium">Điểm khả dụng</th>
@@ -142,12 +157,12 @@ function AdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {state.customers.map((c) => (
+                    {state.customers.filter(c => `${c.name} ${c.phone} ${c.memberCode}`.toLocaleLowerCase("vi").includes(memberQuery.toLocaleLowerCase("vi"))).map((c) => (
                       <tr key={c.id}>
                         <td className="py-2.5">
                           <p className="font-medium">{c.name}</p>
-                          <p className="text-xs text-muted-foreground">{c.phone}</p>
                         </td>
+                        <td className="py-2.5 font-mono text-xs">{c.phone}</td>
                         <td className="py-2.5 font-mono text-xs">{c.memberCode}</td>
                         <td className="py-2.5">
                           <TierBadge tier={c.tier} className="text-[9px]" />
@@ -170,16 +185,18 @@ function AdminPage() {
             <section className="min-w-0 py-2">
               <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
                 <h2 className="min-w-0 font-display text-lg font-bold">Kho ưu đãi</h2>
-                <Button size="sm" onClick={() => setEditor({ kind: offerKind, key: Date.now() })}>+ {offerKind === "voucher" ? "Voucher quà tặng" : "Coupon giảm giá"}</Button>
+                <div className="flex shrink-0 gap-2"><Button size="sm" variant="outline" onClick={() => setEditor({ kind: "coupon", key: Date.now() })}><Plus />Coupon</Button><Button size="sm" onClick={() => setEditor({ kind: "voucher", key: Date.now() })}><Plus />Voucher</Button></div>
               </div>
-              <Tabs value={offerKind} onValueChange={(value) => { if (value === "voucher" || value === "coupon") setOfferKind(value); }}>
+              <Tabs value={offerKind} onValueChange={setOfferKind}>
                 <TabsList aria-label="Loại ưu đãi" className="mb-4 h-auto w-full justify-start gap-1 sm:w-auto">
-                  <TabsTrigger value="voucher" className="gap-2 py-2"><Gift className="size-4" />Voucher quà tặng ({state.offers.filter(o => o.kind === "voucher").length})</TabsTrigger>
-                  <TabsTrigger value="coupon" className="gap-2 py-2"><Ticket className="size-4" />Coupon giảm giá ({state.offers.filter(o => o.kind === "coupon").length})</TabsTrigger>
+                  <TabsTrigger value="all" className="py-2">Tất cả ({state.offers.length})</TabsTrigger>
+                  <TabsTrigger value="voucher" className="gap-2 py-2"><Gift className="size-4" />Voucher ({state.offers.filter(o => o.kind === "voucher").length})</TabsTrigger>
+                  <TabsTrigger value="coupon" className="gap-2 py-2"><Ticket className="size-4" />Coupon ({state.offers.filter(o => o.kind === "coupon").length})</TabsTrigger>
                 </TabsList>
               </Tabs>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] text-sm">
+              <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]"><div className="relative"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><Input aria-label="Tìm ưu đãi" placeholder="Tìm theo tên ưu đãi…" value={offerQuery} onChange={e => setOfferQuery(e.target.value)} className="pl-10" /></div><Select value={offerStatus} onValueChange={setOfferStatus}><SelectTrigger aria-label="Trạng thái ưu đãi"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Tất cả trạng thái</SelectItem>{Object.entries(statusLabels).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent></Select></div>
+              <div className="admin-table-wrap">
+                <table className="admin-table min-w-[1100px]">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr className="border-b border-border">
                       <th className="py-2 font-medium">Ưu đãi</th>
@@ -188,19 +205,18 @@ function AdminPage() {
                       <th className="py-2 font-medium">Hạng áp dụng</th>
                       <th className="py-2 font-medium">Thời gian</th>
                       <th className="py-2 text-right font-medium">Số lượng</th>
-                      <th className="py-2 text-right font-medium">Đang chạy</th>
+                      <th className="py-2 font-medium">Trạng thái</th>
                       <th className="w-24 py-2 text-center font-medium">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {state.offers.filter((o) => o.kind === offerKind).map((o) => (
+                    {visibleOffers.map((o) => (
                       <tr key={o.id}>
                         <td className="py-2.5">
                           <span className="mr-2" aria-hidden>
                             {o.emoji}
                           </span>
                           <span className="font-medium">{o.name}</span>
-                          {o.status === "stopped" && <span className="ml-2 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">Đã dừng</span>}
                         </td>
                         <td className="py-2.5 text-xs">{o.kind === "voucher" ? "Voucher quà tặng" : o.occasion === "birthday" ? "Coupon sinh nhật" : "Coupon giảm giá"}</td>
                         <td className="py-2.5 text-xs tabular">{o.kind === "voucher" ? `${formatPoints(o.cost ?? 0)} điểm` : o.discount && formatDiscount(o.discount)}</td>
@@ -210,13 +226,15 @@ function AdminPage() {
                         </td>
                         <td className="py-2.5 text-right">
                           <StockChip offer={o} />
+                          <p className="mt-1 whitespace-nowrap text-[10px] text-muted-foreground">Đã {o.kind === "voucher" ? "đổi" : "lưu"}: {state.customerOffers.filter(co => co.offerId === o.id).length}</p>
                         </td>
                         <td className="py-2.5 text-right">
-                          <Switch aria-label={`Bật/tắt ${o.name}`} checked={o.status === "active"} onCheckedChange={(v) => actions.setOfferStatus(o.id, v ? "active" : "stopped")} />
+                          <span className={cn("whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold", statusOf(o) === "active" ? "bg-success/10 text-success" : "bg-muted text-muted-foreground")}>{statusLabels[statusOf(o)]}</span>
                         </td>
                         <td className="py-2.5 text-right">
-                          <div className="grid grid-cols-[36px_36px] items-center justify-end gap-1">
+                           <div className="grid grid-cols-[36px_36px_36px] items-center justify-end gap-1">
                             <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="size-9" aria-label={`Sửa ${o.name}`} onClick={() => setEditor({ kind: o.kind, offer: o, key: Date.now() })}><Pencil className="size-4" /></Button></TooltipTrigger><TooltipContent>Sửa {o.name}</TooltipContent></Tooltip>
+                             <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="size-9" aria-label={`${o.status === "active" ? "Dừng" : "Tiếp tục"} ${o.name}`} onClick={() => { actions.setOfferStatus(o.id, o.status === "active" ? "stopped" : "active"); toast.success(o.status === "active" ? "Đã dừng ưu đãi" : "Đã tiếp tục ưu đãi"); }}>{o.status === "active" ? <Pause className="size-4" /> : <Play className="size-4" />}</Button></TooltipTrigger><TooltipContent>{o.status === "active" ? "Dừng" : "Tiếp tục"}</TooltipContent></Tooltip>
                             <DeleteOfferButton offer={o} />
                           </div>
                         </td>
@@ -224,7 +242,9 @@ function AdminPage() {
                     ))}
                   </tbody>
                 </table>
+                {visibleOffers.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Không có ưu đãi phù hợp.</p>}
               </div>
+              <p className="mt-3 text-xs text-muted-foreground">{visibleOffers.length} ưu đãi</p>
             </section>
 
           </TabsContent>
