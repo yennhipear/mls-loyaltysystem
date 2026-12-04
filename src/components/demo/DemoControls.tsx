@@ -45,7 +45,6 @@ export function CustomerPicker({ label = "Khách hàng đang mở app" }: { labe
           <UserPlus className="size-4 text-primary" />
           <span>
             Khách mới — tự đăng ký trên app
-            <span className="block text-[11px] text-muted-foreground">Đăng ký bằng OTP qua SMS</span>
           </span>
         </button>
       </div>
@@ -209,14 +208,14 @@ export function SystemLog() {
   };
   return (
     <div className="rounded-3xl border border-border bg-card p-4 shadow-soft">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Nhật ký hệ thống · truy vết yêu cầu</p>
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Nhật ký hệ thống</p>
       <div className="max-h-60 space-y-1.5 overflow-y-auto font-mono text-[11px] leading-relaxed">
-        {state.log.length === 0 && <p className="text-muted-foreground">Thực hiện một giao dịch để xem các bước UC được ghi lại tại đây.</p>}
+        {state.log.length === 0 && <p className="text-muted-foreground">Chưa có giao dịch.</p>}
         {state.log.map((l) => (
           <div key={l.id} className="flex gap-2">
             <span className="shrink-0 text-muted-foreground">{formatTime(l.at)}</span>
             <span className={cn("size-1.5 shrink-0 self-center rounded-full bg-current", color[l.level])} />
-            <span>{l.message}</span>
+            <span>{l.message.replace(/\s*\((?:UC|BR|FR|NFR|AF|EF)-\d+[^)]*\)/g, "")}</span>
           </div>
         ))}
       </div>

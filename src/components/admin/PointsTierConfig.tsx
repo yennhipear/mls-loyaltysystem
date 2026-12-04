@@ -266,7 +266,7 @@ export function PointsTierConfig() {
               <li key={l.id} className="flex gap-2">
                 <span className="shrink-0 text-muted-foreground">{formatTime(l.at)}</span>
                 <span className="shrink-0 font-semibold">{l.actor}</span>
-                <span className={cn(l.level === "success" ? "" : l.level === "error" ? "text-destructive" : "text-warning-foreground")}>{l.message}</span>
+                <span className={cn(l.level === "success" ? "" : l.level === "error" ? "text-destructive" : "text-warning-foreground")}>{l.message.replace(/\s*\((?:UC|BR|FR|NFR|AF|EF)-\d+[^)]*\)/g, "")}</span>
               </li>
             ))}
           </ul>
