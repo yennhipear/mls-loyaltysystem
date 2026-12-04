@@ -177,7 +177,7 @@ export function OffersScreen({ onViewMine }: { onViewMine: () => void }) {
               <SheetRow label="Số dư sau khi đổi" value={`${formatPoints(customer.balance - (detailOffer.cost ?? 0))} điểm`} />
               <SheetRow label="Hạn dùng voucher" value={detailWindow ? `Đến hết ${formatDate(detailWindow.end.toISOString())}` : "—"} />
             </dl>
-            <p className="text-[11px] text-muted-foreground">Điểm đã đổi không được hoàn lại, kể cả khi voucher chưa dùng và đã hết hạn (BR-06).</p>
+            <p className="text-[11px] text-muted-foreground">Điểm đã đổi không được hoàn lại, kể cả khi voucher chưa dùng và đã hết hạn.</p>
             <div className="flex gap-2">
               <Button variant="outline" size="xl" className="flex-1" disabled={busy} onClick={() => setSheet({ kind: "detail", offerId: detailOffer.id })}>
                 Quay lại

@@ -51,7 +51,7 @@ export function AccountScreen() {
       </dl>
       <p className="flex gap-2 rounded-xl bg-muted p-3 text-xs text-muted-foreground">
         <Info className="mt-0.5 size-3.5 shrink-0" />
-        Ngày sinh không thể tự sửa trên app. Vui lòng nhờ nhân viên cửa hàng cập nhật (BR-26)
+        Ngày sinh không thể tự sửa trên app. Vui lòng nhờ nhân viên cửa hàng cập nhật
         {customer.birthday ? "." : " để nhận coupon sinh nhật."}
       </p>
 

@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 const TX_ICON: Record<PointTxType, string> = { earn: "MH", redeem: "QT", reversal: "TH" };
 
-/** Wireframe 9.1 — Điểm thưởng của tôi (FR-03) */
+/** Wireframe 9.1 — Điểm thưởng của tôi */
 export function RewardsScreen({ onRedeem }: { onRedeem: () => void }) {
   const { state } = useLoyalty();
   const customer = useActiveCustomer();

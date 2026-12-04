@@ -348,7 +348,7 @@ export function PosTerminal() {
                     <X className="size-4" />
                   </button>
                 </div>
-                {member.balance < 0 && <p className="text-[11px] text-accent">Số dư âm do trả hàng — điểm của hoá đơn này sẽ bù phần âm trước (BR-12).</p>}
+                {member.balance < 0 && <p className="text-[11px] text-accent">Số dư âm do trả hàng — điểm của hoá đơn này sẽ bù phần âm trước.</p>}
                 {/* BR-26 — staff can set/change birthday */}
                 {editBirthday === null ? (
                   <button
@@ -401,7 +401,7 @@ export function PosTerminal() {
                   submitRegister();
                 }}
               >
-                <p className="text-sm font-medium">Đăng ký thành viên tại quầy (UC-03)</p>
+                <p className="text-sm font-medium">Đăng ký thành viên tại quầy</p>
                 <Input value={regPhone} onChange={(e) => setRegPhone(e.target.value)} placeholder="Số điện thoại *" inputMode="numeric" aria-label="Số điện thoại" className={posInput} />
                 <Input value={regName} onChange={(e) => setRegName(e.target.value)} placeholder="Họ và tên khách hàng *" aria-label="Họ và tên" className={posInput} />
                 <label className="block text-[11px] text-pos-foreground/60">
@@ -462,7 +462,7 @@ export function PosTerminal() {
 
                 {lookup === "candidates" && (
                   <div className="space-y-1.5 rounded-xl border border-pos-border p-2">
-                    <p className="text-[11px] text-pos-foreground/60">Khách quên mã — chọn đúng người và xác thực 3 số cuối SĐT (AF-02)</p>
+                    <p className="text-[11px] text-pos-foreground/60">Khách quên mã — chọn đúng người và xác thực 3 số cuối SĐT</p>
                     {candidates.map((c) => (
                       <div key={c.id} className="rounded-lg bg-pos p-2">
                         <button className="flex w-full items-center justify-between text-left text-sm" onClick={() => { setVerifyId(c.id); setVerifyDigits(""); setVerifyError(false); }}>
@@ -687,7 +687,7 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
                 🎉 Khách hàng vừa lên hạng {tierLabel(result.outcome.tierUpgradedTo)}!
               </div>
             )}
-            <p className="text-xs text-muted-foreground">Thông báo tích điểm đã được gửi tới app của khách (FR-08).</p>
+            <p className="text-xs text-muted-foreground">Thông báo tích điểm đã được gửi tới app của khách.</p>
           </>
         )}
         {result?.kind === "queued" && (

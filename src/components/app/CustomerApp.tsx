@@ -44,7 +44,7 @@ export function CustomerApp() {
   const mine = state.notifications.filter((n) => n.customerId === customerId);
   const unread = mine.filter((n) => !n.read).length;
 
-  // Push-style banner for new notifications (FR-08)
+  // Push-style banner for new notifications
   useEffect(() => {
     if (!seen.current) {
       seen.current = new Set(state.notifications.map((n) => n.id));

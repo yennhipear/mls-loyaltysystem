@@ -27,7 +27,7 @@ const COND: { id: ReturnCondition; label: string }[] = [
 
 type Done = { ret: InvoiceReturn; invoiceId: string; customerId?: string } & ({ kind: "deducted"; outcome: ReturnOutcome } | { kind: "queued" } | { kind: "no_points" });
 
-/** UC-07 — cashier processes a return; POS decides eligibility (BR-14), Loyalty takes points back. */
+/** UC-07 — cashier processes a return; POS decides eligibility, Loyalty takes points back. */
 export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onClose: () => void; onExchange: (customerId: string) => void }) {
   const { state, actions } = useLoyalty();
   const [query, setQuery] = useState("");
@@ -121,18 +121,18 @@ export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onC
               <div className="space-y-1.5 rounded-2xl bg-muted p-3">
                 <Row label={`Điểm trừ của ${done.outcome.customer.name}`} value={`−${formatPoints(done.outcome.points)} điểm`} strong />
                 <Row label="Số dư mới" value={`${formatPoints(done.outcome.customer.balance)} điểm`} />
-                {done.outcome.customer.balance < 0 && <p className="text-xs text-destructive">Số dư âm — khách chưa đổi được voucher; lần tích điểm sau bù phần âm trước (BR-12).</p>}
-                {done.outcome.belowTier && <p className="text-xs text-muted-foreground">Điểm 12 tháng đã dưới ngưỡng hạng {tierLabel(done.outcome.customer.tier)}, nhưng hạng giữ nguyên đến kỳ xét hạng (BR-13).</p>}
-                <p className="text-xs text-muted-foreground">Đã gửi thông báo trừ điểm tới app của khách (FR-08).</p>
+                {done.outcome.customer.balance < 0 && <p className="text-xs text-destructive">Số dư âm — khách chưa đổi được voucher; lần tích điểm sau bù phần âm trước.</p>}
+                {done.outcome.belowTier && <p className="text-xs text-muted-foreground">Điểm 12 tháng đã dưới ngưỡng hạng {tierLabel(done.outcome.customer.tier)}, nhưng hạng giữ nguyên đến kỳ xét hạng.</p>}
+                <p className="text-xs text-muted-foreground">Đã gửi thông báo trừ điểm tới app của khách.</p>
               </div>
             )}
             {done.kind === "queued" && (
               <p className="rounded-xl border border-dashed border-warning bg-warning/15 p-3 text-xs text-warning-foreground">
                 <CloudOff className="mr-1 inline size-3.5" />
-                Loyalty không phản hồi. Đã hoàn tiền cho khách; yêu cầu trừ điểm nằm trong hàng đợi và sẽ được xử lý khi Loyalty hoạt động lại (EF-02).
+                Loyalty không phản hồi. Đã hoàn tiền cho khách; yêu cầu trừ điểm nằm trong hàng đợi và sẽ được xử lý khi Loyalty hoạt động lại.
               </p>
             )}
-            {done.kind === "no_points" && <p className="rounded-xl bg-muted p-3 text-xs">Hoá đơn gốc không tích điểm (khách không đưa mã thành viên) — không trừ điểm, đã ghi log đối soát (EF-03).</p>}
+            {done.kind === "no_points" && <p className="rounded-xl bg-muted p-3 text-xs">Hoá đơn gốc không tích điểm (khách không đưa mã thành viên) — không trừ điểm, đã ghi log đối soát.</p>}
             <div className="flex gap-2">
               {done.customerId && (
                 <Button
@@ -245,7 +245,7 @@ export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onC
                 {value > 0 && invoice.subtotal > 0 && (
                   <p className="text-xs text-muted-foreground">
                     Hàng trả {formatVND(value)} / {formatVND(invoice.subtotal)} giá trị đơn → hoàn khoảng {formatVND(Math.round((invoice.paid * value) / invoice.subtotal))}
-                    {customer ? "; điểm trừ theo đúng tỷ lệ điểm đã tích của đơn (BR-11)." : "."}
+                    {customer ? "; điểm trừ theo đúng tỷ lệ điểm đã tích của đơn." : "."}
                   </p>
                 )}
                 {error && <Alert text={ERR[error]} />}

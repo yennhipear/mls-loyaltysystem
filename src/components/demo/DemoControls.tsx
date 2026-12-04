@@ -45,7 +45,7 @@ export function CustomerPicker({ label = "Khách hàng đang mở app" }: { labe
           <UserPlus className="size-4 text-primary" />
           <span>
             Khách mới — tự đăng ký trên app
-            <span className="block text-[11px] text-muted-foreground">UC-03 AF-02 · OTP qua SMS</span>
+            <span className="block text-[11px] text-muted-foreground">Đăng ký bằng OTP qua SMS</span>
           </span>
         </button>
       </div>
@@ -53,7 +53,7 @@ export function CustomerPicker({ label = "Khách hàng đang mở app" }: { labe
   );
 }
 
-/** Read-only summary; editing lives on the admin page (UC-08). */
+/** Read-only summary; editing lives on the admin page. */
 export function ProgramSettings() {
   const { state } = useLoyalty();
   const s = state.settings;
@@ -75,7 +75,7 @@ export function ProgramSettings() {
           ))}
         </ul>
         <p className="mt-1 text-[10px] text-muted-foreground">
-          {s.pendingTierThresholds ? "Có ngưỡng mới chờ kỳ xét hạng · " : ""}Chỉnh tại trang Quản trị (UC-08)
+          {s.pendingTierThresholds ? "Có ngưỡng mới chờ kỳ xét hạng · " : ""}Chỉnh tại trang Quản trị
         </p>
       </div>
     </div>
@@ -91,7 +91,7 @@ export function ExceptionControls() {
       <ToggleRow
         icon={<CloudOff className="size-4 text-destructive" />}
         label="Loyalty mất kết nối"
-        hint="UC-01 EF-01 · UC-10 EF-03 (quét ưu đãi báo lỗi kết nối)"
+        hint="quét ưu đãi báo lỗi kết nối"
         checked={s.loyaltyOffline}
         onChange={(v) => actions.updateSettings({ loyaltyOffline: v }, "UC-01 EF-01", v ? "Mô phỏng Hệ thống Loyalty không phản hồi" : "Loyalty trực tuyến")}
       />
@@ -113,35 +113,35 @@ export function ExceptionControls() {
       <ToggleRow
         icon={<PackageX className="size-4 text-destructive" />}
         label="Lần nhận ưu đãi tới: vừa hết lượt"
-        hint="UC-02 EF-01"
+        hint=""
         checked={s.simulateOutOfStock}
         onChange={(v) => actions.updateSettings({ simulateOutOfStock: v })}
       />
       <ToggleRow
         icon={<Ban className="size-4 text-destructive" />}
         label="Lần nhận ưu đãi tới: Admin vừa dừng"
-        hint="UC-02 EF-02"
+        hint=""
         checked={s.simulateOfferStopped}
         onChange={(v) => actions.updateSettings({ simulateOfferStopped: v })}
       />
       <ToggleRow
         icon={<ServerCrash className="size-4 text-destructive" />}
         label="Lần nhận ưu đãi tới: lỗi hệ thống"
-        hint="UC-02 EF-04"
+        hint=""
         checked={s.simulateSystemError}
         onChange={(v) => actions.updateSettings({ simulateSystemError: v })}
       />
       <ToggleRow
         icon={<UserX className="size-4 text-destructive" />}
         label="Lần đăng ký tới: lỗi hệ thống"
-        hint="UC-03 EF-03"
+        hint=""
         checked={s.simulateRegisterError}
         onChange={(v) => actions.updateSettings({ simulateRegisterError: v })}
       />
       <ToggleRow
         icon={<ServerCrash className="size-4 text-destructive" />}
         label="Lần lưu cấu hình tới: lỗi hệ thống"
-        hint="UC-08 EF-04"
+        hint=""
         checked={s.simulateConfigError}
         onChange={(v) => actions.updateSettings({ simulateConfigError: v })}
       />
@@ -192,7 +192,7 @@ function ToggleRow({
       {icon}
       <span className="flex-1">
         <span className="block text-sm">{label}</span>
-        <span className="block text-[10px] text-muted-foreground">{hint}</span>
+        {hint && <span className="block text-[10px] text-muted-foreground">{hint}</span>}
       </span>
       <Switch checked={checked} onCheckedChange={onChange} />
     </label>
@@ -215,7 +215,7 @@ export function SystemLog() {
         {state.log.map((l) => (
           <div key={l.id} className="flex gap-2">
             <span className="shrink-0 text-muted-foreground">{formatTime(l.at)}</span>
-            <span className={cn("shrink-0 font-semibold", color[l.level])}>[{l.ref}]</span>
+            <span className={cn("size-1.5 shrink-0 self-center rounded-full bg-current", color[l.level])} />
             <span>{l.message}</span>
           </div>
         ))}

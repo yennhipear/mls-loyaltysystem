@@ -2,7 +2,6 @@ import { AlertTriangle, Gift, QrCode, Ticket, Wallet } from "lucide-react";
 
 import { MemberCard } from "@/components/app/MemberCard";
 import { FauxQr } from "@/components/app/PhoneSheet";
-import { formatPoints } from "@/lib/format";
 import { isBirthdayMonth } from "@/lib/loyalty/engine";
 import { useActiveCustomer, useLoyalty } from "@/lib/loyalty/store";
 
@@ -73,7 +72,6 @@ export function HomeScreen({ go }: { go: (tab: "offers" | "mine" | "points") => 
         ))}
       </div>
 
-      <p className="text-center text-xs text-muted-foreground">Tỷ lệ hiện tại: {formatPoints(state.settings.earnRate)}đ = 1 điểm</p>
     </div>
   );
 }

@@ -104,7 +104,7 @@ export function PointsTierConfig() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-bold">Điểm và Hạng thành viên</h2>
-          <p className="text-xs text-muted-foreground">UC-08 · thay đổi có hiệu lực ngay, không cần deploy lại</p>
+          <p className="text-xs text-muted-foreground">Thay đổi có hiệu lực ngay, không cần deploy lại</p>
         </div>
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           Đăng nhập với

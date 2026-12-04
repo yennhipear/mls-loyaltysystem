@@ -52,7 +52,7 @@ export function OfferEditor({ open, onOpenChange, kind, offer }: { open: boolean
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {offer ? "Sửa" : "Tạo"} {isVoucher ? "voucher quà tặng (UC-09)" : "coupon giảm giá (UC-05)"}
+            {offer ? "Sửa" : "Tạo"} {isVoucher ? "voucher quà tặng" : "coupon giảm giá"}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
@@ -142,7 +142,7 @@ export function OfferEditor({ open, onOpenChange, kind, offer }: { open: boolean
             </div>
           </div>
 
-          {offer && <p className="text-xs text-muted-foreground">Khách đã nhận trước đó giữ nguyên nội dung lúc nhận (BR-29).</p>}
+          {offer && <p className="text-xs text-muted-foreground">Khách đã nhận trước đó giữ nguyên nội dung lúc nhận.</p>}
           {error && <p className="text-sm font-medium text-destructive">{error}</p>}
         </div>
         <DialogFooter>
