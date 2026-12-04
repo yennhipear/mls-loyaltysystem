@@ -288,22 +288,23 @@ export function PosTerminal() {
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">Sản phẩm</p>
           <div className="grid grid-cols-2 gap-2 @lg:grid-cols-3">
             {PRODUCTS.map((p) => (
-              <button
+              <Button
                 key={p.id}
+                variant="outline"
                 onClick={() => changeQty(p.id, 1)}
                 disabled={!!result || !!processing}
-                className="group relative rounded-2xl border border-pos-border bg-pos-muted p-3 text-left transition hover:-translate-y-0.5 hover:border-accent disabled:opacity-50"
+                className={cn("group relative block h-auto whitespace-normal rounded-2xl border-border bg-card p-3 text-left text-card-foreground transition hover:-translate-y-0.5 hover:border-primary hover:bg-secondary/50 hover:text-foreground disabled:opacity-50", cart[p.id] && "border-primary bg-secondary/50")}
               >
                 <span className="text-2xl">{p.emoji}</span>
                 <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{p.name}</p>
-                <p className="mt-1 text-xs text-pos-foreground/60">{p.category}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{p.category}</p>
                 <p className="mt-1 font-display text-sm font-bold text-primary tabular">{formatVND(p.price)}</p>
                 {cart[p.id] && (
-                  <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-accent text-xs font-bold text-accent-foreground">
+                  <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
                     {cart[p.id]}
                   </span>
                 )}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
