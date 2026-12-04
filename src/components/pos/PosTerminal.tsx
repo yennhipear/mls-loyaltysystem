@@ -42,6 +42,18 @@ import {
   type RegisterError,
 } from "@/lib/loyalty/engine";
 import { PRODUCTS } from "@/lib/loyalty/seed";
+
+/** Category tints in the botanical palette (sage, apricot, clay, moss…). */
+const CATEGORY_TINT: Record<string, string> = {
+  "Làm sạch": "bg-[#e7efe6] border-[#cddcc9]",
+  "Chống nắng": "bg-[#fbe9d6] border-[#f0cfaa]",
+  "Dưỡng da": "bg-[#f1ece0] border-[#ddd3bd]",
+  "Trang điểm": "bg-[#f6e3dc] border-[#e8c6ba]",
+  "Chăm sóc tóc": "bg-[#ecebd9] border-[#d6d3b1]",
+  "Chăm sóc cơ thể": "bg-[#ece6ee] border-[#d7cbd9]",
+  "Sức khoẻ": "bg-[#e3ece9] border-[#c6d8d2]",
+  "Xả kho": "bg-[#efe9e2] border-[#d9cfc2]",
+};
 import { useLoyalty } from "@/lib/loyalty/store";
 import type { Customer, CustomerOffer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
@@ -286,14 +298,14 @@ export function PosTerminal() {
         {/* Products */}
         <div className="min-h-0 overflow-y-auto scrollbar-none">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">Sản phẩm</p>
-          <div className="grid grid-cols-2 gap-2 @lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2 @lg:grid-cols-3 @5xl:grid-cols-4">
             {PRODUCTS.map((p) => (
               <Button
                 key={p.id}
                 variant="outline"
                 onClick={() => changeQty(p.id, 1)}
                 disabled={!!result || !!processing}
-                className={cn("group relative block h-auto whitespace-normal rounded-2xl border-border bg-pos-muted p-3 text-left text-card-foreground transition hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:text-foreground disabled:opacity-50", cart[p.id] && "border-primary bg-primary/10")}
+                className={cn("group relative block h-auto whitespace-normal rounded-2xl p-3 text-left text-card-foreground transition hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:text-foreground disabled:opacity-50", CATEGORY_TINT[p.category] ?? "border-border bg-pos-muted", cart[p.id] && "ring-2 ring-primary", cart[p.id] && "border-primary bg-primary/10")}
               >
                 <span className="text-2xl">{p.emoji}</span>
                 <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{p.name}</p>
