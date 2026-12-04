@@ -293,7 +293,7 @@ export function PosTerminal() {
                 variant="outline"
                 onClick={() => changeQty(p.id, 1)}
                 disabled={!!result || !!processing}
-                className={cn("group relative block h-auto whitespace-normal rounded-2xl border-border bg-card p-3 text-left text-card-foreground transition hover:-translate-y-0.5 hover:border-primary hover:bg-secondary/50 hover:text-foreground disabled:opacity-50", cart[p.id] && "border-primary bg-secondary/50")}
+                className={cn("group relative block h-auto whitespace-normal rounded-2xl border-border bg-pos-muted p-3 text-left text-card-foreground transition hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:text-foreground disabled:opacity-50", cart[p.id] && "border-primary bg-primary/10")}
               >
                 <span className="text-2xl">{p.emoji}</span>
                 <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{p.name}</p>

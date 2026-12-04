@@ -111,10 +111,10 @@
   --input: oklch(0.87 0.02 90);
   --ring: oklch(0.55 0.1 160);
 
-  /* Light counter screen */
-  --pos: oklch(0.995 0.002 165);
+  /* Light counter screen — same cream paper family as the rest of the app */
+  --pos: var(--card);
   --pos-foreground: var(--foreground);
-  --pos-muted: oklch(0.96 0.012 165);
+  --pos-muted: var(--muted);
   --pos-border: var(--border);
 
   /* Tier palette */
