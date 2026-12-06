@@ -18,3 +18,4 @@
 - Program config (earn rate, tier thresholds) lives in `settings` with a `configVersion` that every save bumps; saves pass the version they started from and are rejected on mismatch — this is how concurrent Admin edits (UC-08 EF-03) are detected across tabs.
 - Bump `STORAGE_KEY` in `store.tsx` whenever the seed or data model changes, so browsers don't load incompatible demo data.
 - Admin read-only transaction and expiry views live in separate panels; the expiry schedule is not a remaining-point ledger or an expiry processor, so never present original earnings as unspent expiring points.
+- POS catalog categories live on seeded products; category and sort controls are presentation-only, with best-selling order derived from net invoice quantities so catalog browsing never changes cart or loyalty calculations.

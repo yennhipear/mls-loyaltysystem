@@ -6,52 +6,63 @@ export interface Product {
   name: string;
   price: number;
   emoji: string;
-  category: string;
+  category: ProductCategory;
   /** A9: clearance-sale items can't be returned */
   clearance?: boolean;
 }
 
+export const PRODUCT_CATEGORIES = [
+  "Chăm Sóc Da Mặt",
+  "Trang Điểm",
+  "Chăm Sóc Tóc Và Da Đầu",
+  "Chăm Sóc Cơ Thể",
+  "Chăm Sóc Cá Nhân",
+  "Thực Phẩm Chức Năng",
+] as const;
+
+export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
+
 /** Cosmetics & health retail catalogue (assumption A8). */
 export const PRODUCTS: Product[] = [
-  { id: "p1", name: "Sữa rửa mặt dịu nhẹ", price: 165000, emoji: "🧴", category: "Làm sạch" },
-  { id: "p2", name: "Kem chống nắng SPF50", price: 345000, emoji: "☀️", category: "Chống nắng" },
-  { id: "p3", name: "Serum Vitamin C 15%", price: 489000, emoji: "🍊", category: "Dưỡng da" },
-  { id: "p4", name: "Son dưỡng môi", price: 89000, emoji: "💄", category: "Trang điểm" },
-  { id: "p5", name: "Mặt nạ giấy (hộp 5)", price: 125000, emoji: "🎭", category: "Dưỡng da" },
-  { id: "p6", name: "Nước tẩy trang 400ml", price: 215000, emoji: "💧", category: "Làm sạch" },
-  { id: "p7", name: "Vitamin tổng hợp", price: 299000, emoji: "💊", category: "Sức khoẻ" },
-  { id: "p8", name: "Kem dưỡng ẩm ban đêm", price: 410000, emoji: "🌙", category: "Dưỡng da" },
-  { id: "p9", name: "Bông tẩy trang 120 miếng", price: 39000, emoji: "☁️", category: "Xả kho", clearance: true },
-  { id: "p10", name: "Toner hoa hồng", price: 185000, emoji: "🌹", category: "Làm sạch" },
-  { id: "p11", name: "Gel rửa mặt trà xanh", price: 149000, emoji: "🍵", category: "Làm sạch" },
-  { id: "p12", name: "Dầu tẩy trang olive", price: 259000, emoji: "🫒", category: "Làm sạch" },
-  { id: "p13", name: "Tẩy tế bào chết AHA", price: 320000, emoji: "🧪", category: "Làm sạch" },
-  { id: "p14", name: "Xịt chống nắng body", price: 279000, emoji: "🌤️", category: "Chống nắng" },
-  { id: "p15", name: "Sữa chống nắng trẻ em", price: 235000, emoji: "🏖️", category: "Chống nắng" },
-  { id: "p16", name: "Kem chống nắng nâng tông", price: 365000, emoji: "🌞", category: "Chống nắng" },
-  { id: "p17", name: "Serum Niacinamide 10%", price: 399000, emoji: "✨", category: "Dưỡng da" },
-  { id: "p18", name: "Kem mắt peptide", price: 455000, emoji: "👁️", category: "Dưỡng da" },
-  { id: "p19", name: "Tinh chất rau má", price: 289000, emoji: "🌿", category: "Dưỡng da" },
-  { id: "p20", name: "Mặt nạ ngủ nha đam", price: 199000, emoji: "🌵", category: "Dưỡng da" },
-  { id: "p21", name: "Xịt khoáng 150ml", price: 159000, emoji: "💦", category: "Dưỡng da" },
-  { id: "p22", name: "Dầu dưỡng da tầm xuân", price: 529000, emoji: "🌸", category: "Dưỡng da" },
-  { id: "p23", name: "Phấn phủ kiềm dầu", price: 245000, emoji: "🪞", category: "Trang điểm" },
-  { id: "p24", name: "Mascara dày mi", price: 219000, emoji: "👀", category: "Trang điểm" },
-  { id: "p25", name: "Son kem lì", price: 189000, emoji: "💋", category: "Trang điểm" },
-  { id: "p26", name: "Cushion che khuyết điểm", price: 425000, emoji: "🎨", category: "Trang điểm" },
-  { id: "p27", name: "Chì kẻ mày", price: 99000, emoji: "✏️", category: "Trang điểm" },
-  { id: "p28", name: "Dầu gội thảo dược", price: 175000, emoji: "🌾", category: "Chăm sóc tóc" },
-  { id: "p29", name: "Dầu xả bưởi", price: 165000, emoji: "🍋", category: "Chăm sóc tóc" },
-  { id: "p30", name: "Tinh dầu dưỡng tóc", price: 249000, emoji: "🫧", category: "Chăm sóc tóc" },
-  { id: "p31", name: "Sữa tắm lavender", price: 145000, emoji: "💜", category: "Chăm sóc cơ thể" },
-  { id: "p32", name: "Dưỡng thể shea", price: 229000, emoji: "🧈", category: "Chăm sóc cơ thể" },
-  { id: "p33", name: "Kem dưỡng tay", price: 79000, emoji: "🤲", category: "Chăm sóc cơ thể" },
-  { id: "p34", name: "Collagen dạng nước", price: 650000, emoji: "🥤", category: "Sức khoẻ" },
-  { id: "p35", name: "Viên uống Omega-3", price: 389000, emoji: "🐟", category: "Sức khoẻ" },
-  { id: "p36", name: "Vitamin E 400IU", price: 210000, emoji: "🌻", category: "Sức khoẻ" },
-  { id: "p37", name: "Kẽm & Vitamin C", price: 159000, emoji: "🍏", category: "Sức khoẻ" },
-  { id: "p38", name: "Nước hoa hồng mini", price: 59000, emoji: "🎀", category: "Xả kho", clearance: true },
-  { id: "p39", name: "Băng đô rửa mặt", price: 29000, emoji: "🎗️", category: "Xả kho", clearance: true },
+  { id: "p1", name: "Sữa rửa mặt dịu nhẹ", price: 165000, emoji: "🧴", category: "Chăm Sóc Da Mặt" },
+  { id: "p2", name: "Kem chống nắng SPF50", price: 345000, emoji: "☀️", category: "Chăm Sóc Da Mặt" },
+  { id: "p3", name: "Serum Vitamin C 15%", price: 489000, emoji: "🍊", category: "Chăm Sóc Da Mặt" },
+  { id: "p4", name: "Son dưỡng môi", price: 89000, emoji: "💄", category: "Chăm Sóc Cá Nhân" },
+  { id: "p5", name: "Mặt nạ giấy (hộp 5)", price: 125000, emoji: "🎭", category: "Chăm Sóc Da Mặt" },
+  { id: "p6", name: "Nước tẩy trang 400ml", price: 215000, emoji: "💧", category: "Chăm Sóc Da Mặt" },
+  { id: "p7", name: "Vitamin tổng hợp", price: 299000, emoji: "💊", category: "Thực Phẩm Chức Năng" },
+  { id: "p8", name: "Kem dưỡng ẩm ban đêm", price: 410000, emoji: "🌙", category: "Chăm Sóc Da Mặt" },
+  { id: "p9", name: "Bông tẩy trang 120 miếng", price: 39000, emoji: "☁️", category: "Chăm Sóc Cá Nhân", clearance: true },
+  { id: "p10", name: "Toner hoa hồng", price: 185000, emoji: "🌹", category: "Chăm Sóc Da Mặt" },
+  { id: "p11", name: "Gel rửa mặt trà xanh", price: 149000, emoji: "🍵", category: "Chăm Sóc Da Mặt" },
+  { id: "p12", name: "Dầu tẩy trang olive", price: 259000, emoji: "🫒", category: "Chăm Sóc Da Mặt" },
+  { id: "p13", name: "Tẩy tế bào chết AHA", price: 320000, emoji: "🧪", category: "Chăm Sóc Da Mặt" },
+  { id: "p14", name: "Xịt chống nắng body", price: 279000, emoji: "🌤️", category: "Chăm Sóc Cơ Thể" },
+  { id: "p15", name: "Sữa chống nắng trẻ em", price: 235000, emoji: "🏖️", category: "Chăm Sóc Cơ Thể" },
+  { id: "p16", name: "Kem chống nắng nâng tông", price: 365000, emoji: "🌞", category: "Chăm Sóc Da Mặt" },
+  { id: "p17", name: "Serum Niacinamide 10%", price: 399000, emoji: "✨", category: "Chăm Sóc Da Mặt" },
+  { id: "p18", name: "Kem mắt peptide", price: 455000, emoji: "👁️", category: "Chăm Sóc Da Mặt" },
+  { id: "p19", name: "Tinh chất rau má", price: 289000, emoji: "🌿", category: "Chăm Sóc Da Mặt" },
+  { id: "p20", name: "Mặt nạ ngủ nha đam", price: 199000, emoji: "🌵", category: "Chăm Sóc Da Mặt" },
+  { id: "p21", name: "Xịt khoáng 150ml", price: 159000, emoji: "💦", category: "Chăm Sóc Da Mặt" },
+  { id: "p22", name: "Dầu dưỡng da tầm xuân", price: 529000, emoji: "🌸", category: "Chăm Sóc Da Mặt" },
+  { id: "p23", name: "Phấn phủ kiềm dầu", price: 245000, emoji: "🪞", category: "Trang Điểm" },
+  { id: "p24", name: "Mascara dày mi", price: 219000, emoji: "👀", category: "Trang Điểm" },
+  { id: "p25", name: "Son kem lì", price: 189000, emoji: "💋", category: "Trang Điểm" },
+  { id: "p26", name: "Cushion che khuyết điểm", price: 425000, emoji: "🎨", category: "Trang Điểm" },
+  { id: "p27", name: "Chì kẻ mày", price: 99000, emoji: "✏️", category: "Trang Điểm" },
+  { id: "p28", name: "Dầu gội thảo dược", price: 175000, emoji: "🌾", category: "Chăm Sóc Tóc Và Da Đầu" },
+  { id: "p29", name: "Dầu xả bưởi", price: 165000, emoji: "🍋", category: "Chăm Sóc Tóc Và Da Đầu" },
+  { id: "p30", name: "Tinh dầu dưỡng tóc", price: 249000, emoji: "🫧", category: "Chăm Sóc Tóc Và Da Đầu" },
+  { id: "p31", name: "Sữa tắm lavender", price: 145000, emoji: "💜", category: "Chăm Sóc Cơ Thể" },
+  { id: "p32", name: "Dưỡng thể shea", price: 229000, emoji: "🧈", category: "Chăm Sóc Cơ Thể" },
+  { id: "p33", name: "Kem dưỡng tay", price: 79000, emoji: "🤲", category: "Chăm Sóc Cơ Thể" },
+  { id: "p34", name: "Collagen dạng nước", price: 650000, emoji: "🥤", category: "Thực Phẩm Chức Năng" },
+  { id: "p35", name: "Viên uống Omega-3", price: 389000, emoji: "🐟", category: "Thực Phẩm Chức Năng" },
+  { id: "p36", name: "Vitamin E 400IU", price: 210000, emoji: "🌻", category: "Thực Phẩm Chức Năng" },
+  { id: "p37", name: "Kẽm & Vitamin C", price: 159000, emoji: "🍏", category: "Thực Phẩm Chức Năng" },
+  { id: "p38", name: "Nước hoa hồng mini", price: 59000, emoji: "🎀", category: "Chăm Sóc Da Mặt", clearance: true },
+  { id: "p39", name: "Băng đô rửa mặt", price: 29000, emoji: "🎗️", category: "Chăm Sóc Cá Nhân", clearance: true },
 ];
 
 const line = (id: string, qty: number, returnedQty = 0) => {

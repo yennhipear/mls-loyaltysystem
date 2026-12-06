@@ -27,6 +27,7 @@ import { TierBadge } from "@/components/loyalty/TierBadge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
 import {
   calcEarnedPoints,
@@ -41,18 +42,17 @@ import {
   type EarnOutcome,
   type RegisterError,
 } from "@/lib/loyalty/engine";
-import { PRODUCTS } from "@/lib/loyalty/seed";
+import { PRODUCT_CATEGORIES, PRODUCTS, type ProductCategory } from "@/lib/loyalty/seed";
+import { isProductSortOption, PRODUCT_SORT_OPTIONS, sortCatalogProducts, type ProductSortOption } from "@/lib/pos/catalog";
 
 /** Category tints in the botanical palette (sage, apricot, clay, moss…). */
-const CATEGORY_TINT: Record<string, string> = {
-  "Làm sạch": "bg-[#e7efe6] border-[#cddcc9]",
-  "Chống nắng": "bg-[#fbe9d6] border-[#f0cfaa]",
-  "Dưỡng da": "bg-[#f1ece0] border-[#ddd3bd]",
-  "Trang điểm": "bg-[#f6e3dc] border-[#e8c6ba]",
-  "Chăm sóc tóc": "bg-[#ecebd9] border-[#d6d3b1]",
-  "Chăm sóc cơ thể": "bg-[#ece6ee] border-[#d7cbd9]",
-  "Sức khoẻ": "bg-[#e3ece9] border-[#c6d8d2]",
-  "Xả kho": "bg-[#efe9e2] border-[#d9cfc2]",
+const CATEGORY_TINT: Record<ProductCategory, string> = {
+  "Chăm Sóc Da Mặt": "border-secondary bg-secondary/60",
+  "Trang Điểm": "border-accent/35 bg-accent/15",
+  "Chăm Sóc Tóc Và Da Đầu": "border-success/30 bg-success/10",
+  "Chăm Sóc Cơ Thể": "border-warning/30 bg-warning/10",
+  "Chăm Sóc Cá Nhân": "border-pos-border bg-pos-muted",
+  "Thực Phẩm Chức Năng": "border-primary/20 bg-primary/5",
 };
 import { useLoyalty } from "@/lib/loyalty/store";
 import type { Customer, CustomerOffer } from "@/lib/loyalty/types";
@@ -87,6 +87,8 @@ const posInput = "border-pos-border bg-pos text-pos-foreground placeholder:text-
 export function PosTerminal() {
   const { state, actions } = useLoyalty();
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<ProductCategory | "all">("all");
+  const [sortOption, setSortOption] = useState<ProductSortOption>("newest");
   const [lookup, setLookup] = useState<LookupState>("idle");
   const [memberId, setMemberId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<Customer[]>([]);
@@ -108,6 +110,10 @@ export function PosTerminal() {
   const [returnOpen, setReturnOpen] = useState(false);
 
   const member = memberId ? state.customers.find((c) => c.id === memberId) ?? null : null;
+  const visibleProducts = useMemo(() => {
+    const categoryProducts = categoryFilter === "all" ? PRODUCTS : PRODUCTS.filter((product) => product.category === categoryFilter);
+    return sortCatalogProducts(categoryProducts, state.invoices, sortOption);
+  }, [categoryFilter, sortOption, state.invoices]);
   const lines = PRODUCTS.filter((p) => cart[p.id]).map((p) => ({ ...p, qty: cart[p.id] ?? 0 }));
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const coupon = applied.find((o) => o.kind === "coupon");
@@ -297,9 +303,54 @@ export function PosTerminal() {
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 @3xl:grid-cols-[1fr_340px]">
         {/* Products */}
         <div className="min-h-0 overflow-y-auto scrollbar-none">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">Sản phẩm</p>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">Sản phẩm</p>
+              <span className="text-[11px] tabular text-muted-foreground">{visibleProducts.length}/{PRODUCTS.length}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">Sắp xếp</span>
+              <Select value={sortOption} onValueChange={(value) => {
+                if (isProductSortOption(value)) setSortOption(value);
+              }}>
+                <SelectTrigger className="h-8 w-40 text-xs" aria-label="Sắp xếp sản phẩm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PRODUCT_SORT_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div role="group" aria-label="Danh mục sản phẩm" className="mb-3 flex flex-wrap gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant={categoryFilter === "all" ? "posAccent" : "pos"}
+              aria-pressed={categoryFilter === "all"}
+              onClick={() => setCategoryFilter("all")}
+              className="h-8 whitespace-normal"
+            >
+              Tất cả
+            </Button>
+            {PRODUCT_CATEGORIES.map((category) => (
+              <Button
+                key={category}
+                type="button"
+                size="sm"
+                variant={categoryFilter === category ? "posAccent" : "pos"}
+                aria-pressed={categoryFilter === category}
+                onClick={() => setCategoryFilter(category)}
+                className="h-auto min-h-8 whitespace-normal text-left"
+              >
+                {category}
+              </Button>
+            ))}
+          </div>
           <div className="grid grid-cols-2 gap-2 @lg:grid-cols-3 @5xl:grid-cols-4">
-            {PRODUCTS.map((p) => (
+            {visibleProducts.map((p) => (
               <Button
                 key={p.id}
                 variant="outline"
@@ -309,7 +360,7 @@ export function PosTerminal() {
               >
                 <span className="text-2xl">{p.emoji}</span>
                 <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{p.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{p.category}</p>
+                <p className="mt-1 min-h-8 line-clamp-2 text-xs text-muted-foreground">{p.category}</p>
                 <p className="mt-1 font-display text-sm font-bold text-primary tabular">{formatVND(p.price)}</p>
                 {cart[p.id] && (
                   <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">

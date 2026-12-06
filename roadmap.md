@@ -30,3 +30,7 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Thành viên: cột SĐT riêng; theo dõi ngày hết hạn điểm (chỉ đọc)
 - [x] Header giống bố cục tham khảo, trang chủ chọn vai trò gọn hơn
 - [x] Kiểm tra các thao tác và màn hình nhỏ
+
+## Cập nhật danh mục POS
+- [x] Phân loại sản phẩm theo sáu danh mục và thêm lọc/sắp xếp danh sách
+- [x] Kiểm thử thứ tự mới nhất, bán chạy (đã trừ hàng trả), và giá
