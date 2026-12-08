@@ -155,6 +155,10 @@ export function createStore() {
         set(res.state);
         return res;
       },
+      /** Restore a scanned offer when the cashier removes it before payment. */
+      unapplyOfferAtPos(input: { offerId: string; invoiceId: string }) {
+        set(engine.unapplyOfferAtPos(get(), input));
+      },
       markNotificationsRead(customerId: string) {
         const s = get();
         if (!s.notifications.some((n) => n.customerId === customerId && !n.read)) return;

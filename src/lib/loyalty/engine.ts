@@ -871,6 +871,32 @@ export function redeemOfferAtPos(
   return { ok: true, state: next, offer: used };
 }
 
+/** Restore an offer scanned onto an unpaid invoice so the cashier can correct a mistake. */
+export function unapplyOfferAtPos(
+  state: LoyaltyState,
+  input: { offerId: string; invoiceId: string },
+  now = new Date(),
+): LoyaltyState {
+  const offer = state.customerOffers.find((o) => o.id === input.offerId);
+  if (!offer || offer.status !== "used" || offer.usedInvoiceId !== input.invoiceId) return state;
+
+  const restored: CustomerOffer = { ...offer, status: "unused" };
+  delete restored.usedAt;
+  delete restored.usedInvoiceId;
+
+  const next = {
+    ...state,
+    customerOffers: state.customerOffers.map((o) => (o.id === restored.id ? restored : o)),
+  };
+  return log(
+    next,
+    "UC-10 AF-02",
+    `POS gỡ ${offer.kind === "voucher" ? "voucher" : "coupon"} "${offer.name}" khỏi hoá đơn #${input.invoiceId} — mã ${offer.code} trở về chưa dùng`,
+    "info",
+    now,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // UC-08 — Configure earn rate and tier thresholds
 // ---------------------------------------------------------------------------

@@ -34,3 +34,8 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 ## Cập nhật danh mục POS
 - [x] Phân loại sản phẩm theo sáu danh mục và thêm lọc/sắp xếp danh sách
 - [x] Kiểm thử thứ tự mới nhất, bán chạy (đã trừ hàng trả), và giá
+
+## Chỉnh sửa hoá đơn POS trước thanh toán
+- [x] Thêm nút xóa sản phẩm và gỡ mã ưu đãi đã quét
+- [x] Khôi phục mã ưu đãi về chưa dùng khi gỡ trước thanh toán
+- [x] Kiểm thử thao tác gỡ và quét lại voucher/coupon

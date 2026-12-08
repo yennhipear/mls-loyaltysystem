@@ -22,6 +22,7 @@ import {
   validateThresholds,
   pointHistory,
   setNotificationPrefs,
+  unapplyOfferAtPos,
 } from "./engine";
 import { createSeedState } from "./seed";
 import type { LoyaltyState } from "./types";
@@ -277,6 +278,28 @@ describe("UC-10 use offers at the counter", () => {
     expect(res.ok).toBe(true);
     expect(co(res.state, "MLS-CPN30KVY").status).toBe("used");
     expect(co(res.state, "MLS-CPN30KVY").usedInvoiceId).toBe("B1");
+  });
+
+  it.each(["MLS-7KQ2X9PA", "MLS-CPN30KVY"])("cashier can remove scanned offer %s before payment and scan it again", (code) => {
+    const scanned = redeemOfferAtPos(seed(), { code, invoiceId: "B1", appliedIds: [] }, NOW);
+    if (!scanned.ok) throw new Error("expected scan to succeed");
+
+    const restored = unapplyOfferAtPos(scanned.state, { offerId: scanned.offer.id, invoiceId: "B1" }, NOW);
+    expect(co(restored, code).status).toBe("unused");
+    expect(co(restored, code).usedAt).toBeUndefined();
+    expect(co(restored, code).usedInvoiceId).toBeUndefined();
+
+    const rescanned = redeemOfferAtPos(restored, { code, invoiceId: "B2", appliedIds: [] }, NOW);
+    expect(rescanned.ok).toBe(true);
+  });
+
+  it("does not restore an offer used for a different invoice", () => {
+    const scanned = redeemOfferAtPos(seed(), { code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [] }, NOW);
+    if (!scanned.ok) throw new Error("expected scan to succeed");
+
+    const unchanged = unapplyOfferAtPos(scanned.state, { offerId: scanned.offer.id, invoiceId: "B2" }, NOW);
+    expect(co(unchanged, "MLS-7KQ2X9PA").status).toBe("used");
+    expect(co(unchanged, "MLS-7KQ2X9PA").usedInvoiceId).toBe("B1");
   });
 
   it("BR-24: a QR code can only be used once", () => {

@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Ticket,
+  Trash2,
   Undo2,
   UserPlus,
   UserRound,
@@ -217,6 +218,11 @@ export function PosTerminal() {
       if (q === 0) delete next[id];
       return next;
     });
+  }
+
+  function removeAppliedOffer(offer: CustomerOffer) {
+    actions.unapplyOfferAtPos({ offerId: offer.id, invoiceId });
+    setApplied((current) => current.filter((item) => item.id !== offer.id));
   }
 
   async function pay() {
@@ -584,6 +590,18 @@ export function PosTerminal() {
                     </button>
                   </div>
                   <span className="w-20 text-right tabular text-pos-foreground/80">{formatVND(l.price * l.qty)}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    aria-label={`Xóa ${l.name} khỏi hoá đơn`}
+                    title={`Xóa ${l.name} khỏi hoá đơn`}
+                    onClick={() => changeQty(l.id, -l.qty)}
+                    disabled={!!result || !!processing}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
                 </div>
               ))}
             </div>
@@ -601,6 +619,18 @@ export function PosTerminal() {
                     </span>
                   </span>
                   <span className="shrink-0 tabular text-pos-foreground/80">{o.kind === "coupon" ? `−${formatVND(discount)}` : "0đ"}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    aria-label={`Gỡ ${o.kind === "voucher" ? "voucher" : "coupon"} ${o.name} khỏi hoá đơn`}
+                    title={`Gỡ ${o.kind === "voucher" ? "voucher" : "coupon"} khỏi hoá đơn`}
+                    onClick={() => removeAppliedOffer(o)}
+                    disabled={!!result || !!processing}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
                 </div>
               ))}
               <Button size="sm" variant="pos" className="w-full" onClick={() => setScanOpen(true)} disabled={!!result || !!processing}>
