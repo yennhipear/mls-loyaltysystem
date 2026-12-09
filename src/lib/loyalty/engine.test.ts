@@ -14,6 +14,7 @@ import {
   queuePurchase,
   redeemOfferAtPos,
   registerMember,
+  searchCustomersByIdentifier,
   runTierReview,
   saveEarnRate,
   saveTierThresholds,
@@ -109,6 +110,18 @@ describe("UC-03 registration", () => {
     if (!res.ok) throw new Error("expected success");
     const ids = listOffers(res.state, res.customer, "all", NOW).map((x) => x.offer.id);
     expect(ids).not.toContain("o7");
+  });
+});
+
+describe("POS member lookup", () => {
+  it("finds members by a partial phone number or member-code prefix, but not short inputs", () => {
+    const s = seed();
+    const customer = s.customers.find((entry) => entry.id === "c1");
+    if (!customer) throw new Error("expected seeded customer c1");
+
+    expect(searchCustomersByIdentifier(s, customer.phone.slice(0, 6)).map((entry) => entry.id)).toContain(customer.id);
+    expect(searchCustomersByIdentifier(s, customer.memberCode.slice(0, 5)).map((entry) => entry.id)).toContain(customer.id);
+    expect(searchCustomersByIdentifier(s, customer.phone.slice(0, 2))).toEqual([]);
   });
 });
 

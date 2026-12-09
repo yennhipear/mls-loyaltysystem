@@ -117,6 +117,24 @@ export function findCustomer(state: LoyaltyState, query: string): Customer | und
   return state.customers.find((c) => c.memberCode.toUpperCase() === q || (phone.length >= 9 && c.phone === phone));
 }
 
+/** POS — find up to six members by a partial phone number or member-code prefix. */
+export function searchCustomersByIdentifier(state: LoyaltyState, query: string): Customer[] {
+  const raw = query.trim();
+  if (raw.length < 3) return [];
+
+  if (/^[\d\s()+.-]+$/.test(raw)) {
+    const phonePrefix = normalizePhone(raw);
+    if (phonePrefix.length < 3) return [];
+    return state.customers.filter((customer) => customer.phone.startsWith(phonePrefix)).slice(0, 6);
+  }
+
+  const codePrefix = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (codePrefix.length < 3) return [];
+  return state.customers
+    .filter((customer) => customer.memberCode.toUpperCase().replace(/[^A-Z0-9]/g, "").startsWith(codePrefix))
+    .slice(0, 6);
+}
+
 /** UC-01 AF-02 — customer forgot the member code: search by name (accent-insensitive). */
 export function searchCustomersByName(state: LoyaltyState, query: string): Customer[] {
   const q = fold(query);

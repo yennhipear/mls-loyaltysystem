@@ -33,11 +33,11 @@ import { formatDate, formatPoints, formatVND } from "@/lib/format";
 import {
   calcEarnedPoints,
   couponDiscountAmount,
-  findCustomer,
   formatDiscount,
   LOYALTY_TIMEOUT_MS,
   maskPhone,
   normalizePhone,
+  searchCustomersByIdentifier,
   searchCustomersByName,
   tierLabel,
   type EarnOutcome,
@@ -111,6 +111,7 @@ export function PosTerminal() {
   const [returnOpen, setReturnOpen] = useState(false);
 
   const member = memberId ? state.customers.find((c) => c.id === memberId) ?? null : null;
+  const identifierMatches = searchCustomersByIdentifier(state, query);
   const visibleProducts = useMemo(() => {
     const categoryProducts = categoryFilter === "all" ? PRODUCTS : PRODUCTS.filter((product) => product.category === categoryFilter);
     return sortCatalogProducts(categoryProducts, state.invoices, sortOption);
@@ -150,8 +151,14 @@ export function PosTerminal() {
 
   function doLookup(q = query) {
     if (!q.trim()) return;
-    const found = findCustomer(state, q);
-    if (found) return select(found, "UC-01 AF-03");
+    const identifierResults = searchCustomersByIdentifier(state, q);
+    if (identifierResults.length > 0) {
+      setMemberId(null);
+      setLookup("idle");
+      setCandidates([]);
+      actions.logEvent("UC-01 AF-03", `Tra cứu SĐT hoặc mã thành viên "${q}" — ${identifierResults.length} kết quả, chờ thu ngân chọn`);
+      return;
+    }
     const byName = searchCustomersByName(state, q);
     if (byName.length > 0) {
       setCandidates(byName);
@@ -500,11 +507,42 @@ export function PosTerminal() {
                     doLookup();
                   }}
                 >
-                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="SĐT, mã thành viên hoặc tên" aria-label="Tra cứu khách hàng" className={posInput} />
+                  <Input
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setLookup("idle");
+                      setCandidates([]);
+                      setVerifyId(null);
+                    }}
+                    placeholder="SĐT, mã thành viên hoặc tên"
+                    aria-label="Tra cứu khách hàng"
+                    className={posInput}
+                  />
                   <Button type="submit" size="icon" variant="pos" aria-label="Tra cứu">
                     <Search />
                   </Button>
                 </form>
+                {identifierMatches.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl border border-pos-border p-2" aria-label="Kết quả tìm khách hàng">
+                    <p className="text-[11px] text-pos-foreground/60">Khách hàng khớp với SĐT hoặc mã thành viên</p>
+                    {identifierMatches.map((c) => (
+                      <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg bg-pos p-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{c.name}</p>
+                          <p className="truncate text-[11px] text-pos-foreground/60">{c.memberCode} · {maskPhone(c.phone)}</p>
+                          <div className="mt-1 flex items-center gap-2">
+                            <TierBadge tier={c.tier} className="text-[9px]" />
+                            <span className="text-[11px] tabular text-pos-foreground/70">{formatPoints(c.balance)} điểm</span>
+                          </div>
+                        </div>
+                        <Button type="button" size="sm" variant="posAccent" onClick={() => select(c, "UC-01 AF-03")}>
+                          Chọn
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <Button size="sm" variant="pos" className="flex-1" onClick={scanQr} disabled={!activeApp} title={activeApp ? `Quét QR của ${activeApp.name}` : "Chưa có khách đăng nhập app"}>
                     <QrCode /> Quét QR trên app
