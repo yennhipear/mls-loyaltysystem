@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
-import { findInvoice, LOYALTY_TIMEOUT_MS, RETURN_WINDOW_DAYS, returnDeadline, tierLabel, validateReturn, type ReturnError, type ReturnOutcome } from "@/lib/loyalty/engine";
-import { useLoyalty } from "@/lib/loyalty/store";
+import { findInvoice, LOYALTY_TIMEOUT_MS, refundFor, RETURN_WINDOW_DAYS, returnDeadline, tierLabel, validateReturn, type ReturnError, type ReturnOutcome } from "@/lib/loyalty/engine";
+import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { InvoiceReturn, ReturnCondition } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
@@ -25,11 +25,12 @@ const COND: { id: ReturnCondition; label: string }[] = [
   { id: "opened", label: "Đã mở, đã dùng" },
 ];
 
-type Done = { ret: InvoiceReturn; invoiceId: string; customerId?: string } & ({ kind: "deducted"; outcome: ReturnOutcome } | { kind: "queued" } | { kind: "no_points" });
+type Done = { ret: InvoiceReturn; invoiceId: string; customerId?: string } & ({ kind: "deducted"; outcome: ReturnOutcome } | { kind: "queued"; waitingForSale?: boolean } | { kind: "no_points" });
 
 /** UC-07 — cashier processes a return; POS decides eligibility, Loyalty takes points back. */
 export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onClose: () => void; onExchange: (customerId: string) => void }) {
   const { state, actions } = useLoyalty();
+  const now = useNow();
   const [query, setQuery] = useState("");
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
@@ -43,8 +44,8 @@ export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onC
   const customer = invoice?.customerId ? state.customers.find((c) => c.id === invoice.customerId) : undefined;
   const lines = invoice ? invoice.lines.map((l) => ({ productId: l.productId, qty: qty[l.productId] ?? 0, condition: cond[l.productId] ?? "sealed" })) : [];
   const value = invoice ? invoice.lines.reduce((s, l) => s + l.price * (qty[l.productId] ?? 0), 0) : 0;
-  const expired = invoice ? Date.now() > returnDeadline(invoice).getTime() : false;
-  const recent = state.invoices.filter((i) => Date.now() <= returnDeadline(i).getTime() && i.lines.some((l) => l.qty > l.returnedQty)).slice(0, 4);
+  const expired = invoice ? now.getTime() > returnDeadline(invoice).getTime() : false;
+  const recent = state.invoices.filter((i) => now.getTime() <= returnDeadline(i).getTime() && i.lines.some((l) => l.qty > l.returnedQty)).slice(0, 4);
 
   function reset() {
     setQuery("");
@@ -68,7 +69,7 @@ export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onC
 
   async function confirm() {
     if (!invoice) return;
-    const err = validateReturn(invoice, lines);
+    const err = validateReturn(invoice, lines, now);
     if (err) {
       setError(err);
       if (err !== "nothing_selected" && err !== "too_many") actions.acceptReturn({ invoiceId: invoice.id, lines }); // logs EF-01
@@ -88,7 +89,7 @@ export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onC
     await new Promise((r) => setTimeout(r, 600));
     const outcome = actions.applyReturnPoints({ invoiceId: invoice.id, returnId: res.ret.id });
     setBusy(null);
-    setDone(outcome.noEarn ? { ...base, kind: "no_points" } : { ...base, kind: "deducted", outcome });
+    setDone(outcome.held ? { ...base, kind: "queued", waitingForSale: true } : outcome.noEarn ? { ...base, kind: "no_points" } : { ...base, kind: "deducted", outcome });
   }
 
   return (
@@ -122,14 +123,22 @@ export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onC
                 <Row label={`Điểm trừ của ${done.outcome.customer.name}`} value={`−${formatPoints(done.outcome.points)} điểm`} strong />
                 <Row label="Số dư mới" value={`${formatPoints(done.outcome.customer.balance)} điểm`} />
                 {done.outcome.customer.balance < 0 && <p className="text-xs text-destructive">Số dư âm — khách chưa đổi được voucher; lần tích điểm sau bù phần âm trước.</p>}
-                {done.outcome.belowTier && <p className="text-xs text-muted-foreground">Điểm 12 tháng đã dưới ngưỡng hạng {tierLabel(done.outcome.customer.tier)}, nhưng hạng giữ nguyên đến kỳ xét hạng.</p>}
+                <Row label="Tiến trình hạng kỳ này" value={`${done.outcome.customer.cycleOrders} đơn · ${formatVND(done.outcome.customer.cycleSpend)}`} />
+                {done.outcome.tierRevokedTo && (
+                  <p className="text-xs font-medium text-destructive">
+                    Tiến trình kỳ này không còn đủ điều kiện — hạng của khách chuyển về {tierLabel(done.outcome.tierRevokedTo)} (không thấp hơn hạng bảo lưu).
+                  </p>
+                )}
+                {done.outcome.flagged && <p className="text-xs text-muted-foreground">Khách đã dùng ưu đãi của hạng vừa mất trong kỳ này — hệ thống đã ghi nhận để Quản trị xem xét.</p>}
                 <p className="text-xs text-muted-foreground">Đã gửi thông báo trừ điểm tới app của khách.</p>
               </div>
             )}
             {done.kind === "queued" && (
               <p className="rounded-xl border border-dashed border-warning bg-warning/15 p-3 text-xs text-warning-foreground">
                 <CloudOff className="mr-1 inline size-3.5" />
-                Loyalty không phản hồi. Đã hoàn tiền cho khách; yêu cầu trừ điểm nằm trong hàng đợi và sẽ được xử lý khi Loyalty hoạt động lại.
+                {done.waitingForSale
+                  ? "Điểm của hoá đơn này còn đang chờ đồng bộ. Đã hoàn tiền cho khách; yêu cầu trừ điểm được giữ lại và xử lý ngay sau khi điểm được cộng."
+                  : "Loyalty không phản hồi. Đã hoàn tiền cho khách; yêu cầu trừ điểm nằm trong hàng đợi và sẽ được xử lý khi Loyalty hoạt động lại."}
               </p>
             )}
             {done.kind === "no_points" && <p className="rounded-xl bg-muted p-3 text-xs">Hoá đơn gốc không tích điểm (khách không đưa mã thành viên) — không trừ điểm, đã ghi log đối soát.</p>}
@@ -180,8 +189,8 @@ export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onC
                     #{i.id}
                   </button>
                 ))}
-                <button className="rounded-full bg-muted px-2 py-0.5" onClick={() => { setQuery("A1234"); search("A1234"); }}>
-                  #A1234 (quá hạn)
+                <button className="rounded-full bg-muted px-2 py-0.5" onClick={() => { setQuery("A1198"); search("A1198"); }}>
+                  #A1198 (quá hạn)
                 </button>
               </div>
             )}
@@ -244,8 +253,8 @@ export function ReturnDialog({ open, onClose, onExchange }: { open: boolean; onC
                 </ul>
                 {value > 0 && invoice.subtotal > 0 && (
                   <p className="text-xs text-muted-foreground">
-                    Hàng trả {formatVND(value)} / {formatVND(invoice.subtotal)} giá trị đơn → hoàn khoảng {formatVND(Math.round((invoice.paid * value) / invoice.subtotal))}
-                    {customer ? "; điểm trừ theo đúng tỷ lệ điểm đã tích của đơn." : "."}
+                    Hàng trả {formatVND(value)} / {formatVND(invoice.subtotal)} giá trị đơn → hoàn {formatVND(refundFor(value, invoice.paid, invoice.subtotal))} (làm tròn xuống)
+                    {customer ? "; điểm thu hồi = điểm đã tích − điểm của phần tiền còn lại." : "."}
                   </p>
                 )}
                 {error && <Alert text={ERR[error]} />}

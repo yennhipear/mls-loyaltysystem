@@ -2,10 +2,10 @@ import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalS
 
 import * as engine from "./engine";
 import { createSeedState } from "./seed";
-import type { Customer, LoyaltyState, Settings, TierThresholds } from "./types";
+import type { Customer, LoyaltyState, Settings, TierRules } from "./types";
 
-/** Bumped whenever the data model/seed changes (v9: POS catalog categories) so old demo data is not reused. */
-export const STORAGE_KEY = "mls-loyalty-prototype-v9";
+/** Bumped whenever the data model/seed changes (v10: BRD 4.0 buckets, cycles, holds) so old demo data is not reused. */
+export const STORAGE_KEY = "mls-loyalty-prototype-v10";
 
 export function createStore() {
   let state: LoyaltyState = createSeedState();
@@ -23,6 +23,8 @@ export function createStore() {
     notify();
   };
   const get = () => state;
+  /** Demo clock — every rule runs at this time so cycle close and expiry can be shown */
+  const now = () => engine.demoNow(state);
 
   return {
     get,
@@ -72,92 +74,116 @@ export function createStore() {
         set(next);
       },
       logEvent(ref: string, message: string, level: "info" | "success" | "warn" | "error" = "info") {
-        set(engine.appendLog(get(), ref, message, level));
+        set(engine.appendLog(get(), ref, message, level, now()));
       },
-      register(input: { phone: string; name: string; birthday?: string; channel: "pos" | "app" }) {
-        const res = engine.registerMember(get(), input);
+      register(input: Parameters<typeof engine.registerMember>[1]) {
+        const res = engine.registerMember(get(), input, now());
         set(res.state);
         return res;
       },
       updateBirthday(customerId: string, birthday: string) {
-        set(engine.updateBirthday(get(), customerId, birthday));
+        set(engine.updateBirthday(get(), customerId, birthday, now()));
       },
-      /** `amount` = invoice total before coupon; `discount` is recorded for reference only */
+      /** `amount` = goods amount actually paid, after discounts and coupon */
       purchase(input: { customerId: string; invoiceId: string; amount: number; discount?: number }) {
-        const { state: next, outcome } = engine.applyPurchase(get(), input);
+        const { state: next, outcome } = engine.applyPurchase(get(), input, now());
         set(next);
         return outcome;
       },
       queuePurchase(input: { customerId: string; invoiceId: string; amount: number; discount?: number }) {
-        set(engine.queuePurchase(get(), input));
+        set(engine.queuePurchase(get(), input, now()));
       },
       recordSale(input: Parameters<typeof engine.recordSale>[1]) {
-        set(engine.recordSale(get(), input));
+        set(engine.recordSale(get(), input, now()));
       },
-      /** UC-07 — POS accepts the return (refund); points handled by applyReturnPoints/queueReturn */
       acceptReturn(input: { invoiceId: string; lines: engine.ReturnLineInput[] }) {
-        const res = engine.acceptReturn(get(), input);
+        const res = engine.acceptReturn(get(), input, now());
         set(res.state);
         return res;
       },
       applyReturnPoints(input: { invoiceId: string; returnId: string }) {
-        const res = engine.applyReturnPoints(get(), input);
+        const res = engine.applyReturnPoints(get(), input, now());
         set(res.state);
         return res.outcome;
       },
       queueReturn(input: { invoiceId: string; returnId: string }) {
-        set(engine.queueReturn(get(), input));
+        set(engine.queueReturn(get(), input, now()));
       },
-      /** UC-08 */
       saveEarnRate(input: { rate: number; baseVersion: number; actor: string }) {
-        const res = engine.saveEarnRate(get(), input);
+        const res = engine.saveEarnRate(get(), input, now());
         set(res.state);
         return res;
       },
-      saveTierThresholds(input: { thresholds: TierThresholds; baseVersion: number; actor: string }) {
-        const res = engine.saveTierThresholds(get(), input);
+      saveTierRules(input: { rules: TierRules; minOrderValue: number; baseVersion: number; actor: string }) {
+        const res = engine.saveTierRules(get(), input, now());
         set(res.state);
         return res;
-      },
-      runTierReview() {
-        const res = engine.runTierReview(get());
-        set(res.state);
-        return res.changed;
       },
       syncQueue() {
-        const res = engine.syncQueue({ ...get(), settings: { ...get().settings, loyaltyOffline: false } });
-        set(engine.appendLog(res.state, "NFR-02", `Loyalty hoạt động trở lại — đồng bộ bù ${res.synced} giao dịch`, "success"));
+        const res = engine.syncQueue({ ...get(), settings: { ...get().settings, loyaltyOffline: false } }, now());
+        set(engine.appendLog(res.state, "Hàng đợi", `Loyalty hoạt động trở lại — đồng bộ bù ${res.synced} giao dịch`, "success", now()));
         return res.synced;
       },
-      /** UC-05 / UC-09 — Admin creates or edits a coupon/voucher */
-      saveOffer(draft: engine.OfferDraft) {
-        const res = engine.saveOffer(get(), draft);
+      /** Scheduler work: release stale holds, close ended cycles, expire buckets, send reminders */
+      runJobs() {
+        const res = engine.runScheduledJobs(get(), now());
+        set(res.state);
+        return res.summary;
+      },
+      /** Demo: move the clock to `to` (or back to the real time with null) and run the scheduler */
+      setClock(to: Date | null) {
+        const offset = to ? to.getTime() - Date.now() : 0;
+        state = { ...get(), settings: { ...get().settings, clockOffsetMs: offset } };
+        const res = engine.runScheduledJobs(state, now());
+        set(res.state);
+        return res.summary;
+      },
+      resolveRiskFlag(input: Parameters<typeof engine.resolveRiskFlag>[1]) {
+        const res = engine.resolveRiskFlag(get(), input, now());
         if (res.ok) set(res.state);
         return res;
       },
-      /** BR-16 — delete only when no customer has redeemed/saved it */
+      resendNotification(id: string) {
+        set(engine.resendNotification(get(), id, now()));
+      },
+      saveOffer(draft: engine.OfferDraft) {
+        const res = engine.saveOffer(get(), draft, now());
+        set(res.state);
+        return res;
+      },
       deleteOffer(offerId: string) {
-        const res = engine.deleteOffer(get(), offerId);
+        const res = engine.deleteOffer(get(), offerId, now());
         if (res.ok) set(res.state);
         return res;
       },
       setOfferStatus(offerId: string, status: "active" | "stopped") {
-        set(engine.setOfferStatus(get(), offerId, status));
+        set(engine.setOfferStatus(get(), offerId, status, now()));
       },
       claimOffer(customerId: string, offerId: string) {
-        const res = engine.claimOffer(get(), customerId, offerId);
+        const res = engine.claimOffer(get(), customerId, offerId, now());
         set(res.state);
         return res;
       },
-      /** UC-10 — POS scans an offer QR for the open invoice */
+      /** POS scans an offer for the open invoice: it is held, not yet used */
       redeemOfferAtPos(input: Parameters<typeof engine.redeemOfferAtPos>[1]) {
-        const res = engine.redeemOfferAtPos(get(), input);
+        const res = engine.redeemOfferAtPos(engine.releaseExpiredHolds(get(), now()).state, input, now());
         set(res.state);
         return res;
       },
-      /** Restore a scanned offer when the cashier removes it before payment. */
       unapplyOfferAtPos(input: { offerId: string; invoiceId: string }) {
-        set(engine.unapplyOfferAtPos(get(), input));
+        set(engine.unapplyOfferAtPos(get(), input, now()));
+      },
+      /** Payment succeeded: held offers become "Đã dùng" */
+      finalizeInvoiceOffers(input: { invoiceId: string; offerIds: string[] }) {
+        const res = engine.finalizeInvoiceOffers(get(), input, now());
+        set(res.state);
+        return res;
+      },
+      /** "Đổi quà bằng voucher" — no purchase, no invoice */
+      redeemVoucherGift(code: string) {
+        const res = engine.redeemVoucherGift(engine.releaseExpiredHolds(get(), now()).state, { code }, now());
+        set(res.state);
+        return res;
       },
       markNotificationsRead(customerId: string) {
         const s = get();
@@ -191,6 +217,13 @@ export function useLoyalty() {
   const store = useStore();
   const state = useSyncExternalStore(store.subscribe, store.get, store.getServerSnapshot);
   return useMemo(() => ({ state, actions: store.actions }), [state, store]);
+}
+
+/** The demo clock as a Date (real time unless moved from the admin "Tác vụ" panel). */
+export function useNow(): Date {
+  const { state } = useLoyalty();
+  const offset = state.settings.clockOffsetMs || 0;
+  return useMemo(() => new Date(Date.now() + offset), [offset, state]);
 }
 
 /** Signed-in customer on the demo app, or null when signed out (self sign-up). */

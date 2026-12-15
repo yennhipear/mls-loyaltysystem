@@ -1,16 +1,28 @@
 /**
- * Prototype data model for the MLS Loyalty system (BRD v2.0 draft).
+ * Prototype data model for the MLS Loyalty system (BRD v4.0).
  * Each interface mirrors one logical table so the Dev team can map it to a real schema later.
  */
 
 export type TierId = "member" | "silver" | "gold" | "vip";
 
-/** tiers — FR-06 / BR-27 / BR-28 */
-export interface Tier {
+/** BR-40 — a rank needs BOTH a number of valid orders AND a spend amount within one six-month cycle */
+export interface TierRule {
+  orders: number;
+  spend: number;
+}
+export type TierRules = Record<Exclude<TierId, "member">, TierRule>;
+
+export interface Tier extends TierRule {
   id: TierId;
   name: string;
-  /** Minimum points earned in the last 12 months to reach this tier */
-  minPoints: number;
+}
+
+/** BR-45 — restrictions an Admin can put on a flagged account (never automatic) */
+export interface CustomerRestrictions {
+  /** Cannot exchange points for vouchers */
+  blockRedeem?: boolean;
+  /** Cycle id during which rank-restricted offers are blocked */
+  blockPrivilegedCycleId?: string;
 }
 
 /** customers — UC-03, BR-07 (phone is unique), BR-26 (birthday editable by staff only) */
@@ -19,82 +31,112 @@ export interface Customer {
   memberCode: string;
   phone: string;
   name: string;
-  /** YYYY-MM-DD, optional (UC-03 AF-01) */
+  /** YYYY-MM-DD, optional */
   birthday?: string;
+  /** Current rank = higher of retained rank and the rank reached by this cycle's progress (BR-42) */
   tier: TierId;
-  /** Spendable balance (FR-03). May be negative after a return (BR-12). */
+  /** Rank kept from the last cycle close; only changes at cycle close (BR-33) */
+  retainedTier: TierId;
+  /** Wallet: sum of bucket remainders minus `debt`. Negative only after a return. */
   balance: number;
-  /** Points earned in rolling 12 months — used for tiering (FR-06) */
-  earned12m: number;
+  /** Points owed after a return took more than the wallet held; new earnings fill this first */
+  debt: number;
+  /** Rank progress in the current cycle (BR-41). May be negative after a cross-cycle return (BR-43). */
+  cycleOrders: number;
+  cycleSpend: number;
+  /** BR-46 — this cycle's close is skipped for the customer (progress carries on) */
+  skipCloseCycleId?: string;
+  /** Last cycle already closed for this customer — makes the close job safe to re-run */
+  lastClosedCycleId?: string;
   joinedAt: string;
-  /** Registration channel */
   channel?: "pos" | "app" | "seed";
-  /** UC-06 — notification preferences set in the app; missing = all on */
+  /** BR-36 — when the customer agreed to the personal-data policy */
+  consentAt?: string;
   notifPrefs?: NotificationPrefs;
+  restrictions?: CustomerRestrictions;
 }
 
-/** UC-06 — which notification groups the customer receives (account/welcome messages are always sent) */
+/** UC-06 — notification types the customer can turn off (welcome/account messages are always sent) */
 export interface NotificationPrefs {
+  transaction: boolean;
   points: boolean;
-  tier: boolean;
   offers: boolean;
+  tier: boolean;
+  expiry: boolean;
+  retention: boolean;
 }
 
-export type PointTxType = "earn" | "redeem" | "reversal";
+/** point_buckets — UC-12 / BR-34: points are grouped by the month they were earned and expire together */
+export interface PointBucket {
+  id: string;
+  customerId: string;
+  /** "YYYY-MM", or "legacy" for points converted from the old programme */
+  month: string;
+  earned: number;
+  remaining: number;
+  expiresAt: string;
+  /** Set once the expiry job has handled this bucket */
+  sweptAt?: string;
+  expiredPoints?: number;
+}
 
-/** point_transactions — FR-03, FR-05, BR-08 */
+export type PointTxType = "earn" | "redeem" | "reversal" | "expire";
+
+/** point_transactions */
 export interface PointTransaction {
   id: string;
   customerId: string;
   type: PointTxType;
-  /** Signed: positive for earn, negative for redeem/reversal */
+  /** Signed: positive for earn, negative otherwise */
   points: number;
   title: string;
   invoiceId?: string;
+  /** Goods amount actually paid (after discounts/coupon) that the points were calculated on */
   amount?: number;
-  /** Earn-rate snapshot (VND per point) at the time of the transaction — FR-02, BR-15 */
+  /** Earn-rate snapshot (VND per point) at the time POS recorded the sale — BR-15 */
   rate?: number;
-  /** Coupon discount on the invoice (VND). Points are earned on `amount` before this discount. */
   discount?: number;
   delayed?: boolean;
+  /** Earn only: this invoice counted as one valid order for rank progress */
+  countedOrder?: boolean;
   createdAt: string;
 }
 
-/** voucher = quà tặng đổi bằng điểm (UC-09); coupon = giảm giá miễn phí, bấm "Lưu" (UC-05) */
 export type OfferKind = "voucher" | "coupon";
 
-/** UC-05 step 3 — "mức giảm (số tiền hoặc %)" */
 export interface CouponDiscount {
   type: "amount" | "percent";
   value: number;
+  /** percent only — cap on the discount in VND (FR-10) */
+  maxDiscount?: number;
 }
 
-/** offers — FR-07, FR-10, FR-16, BR-25 */
+/** offers */
 export interface Offer {
   id: string;
   kind: OfferKind;
   name: string;
   description: string;
   emoji: string;
-  /** Applicable tiers (BR-25) */
   tiers: TierId[];
-  /** voucher only: points needed (BR-04) */
+  /** voucher only */
   cost?: number;
-  /** voucher only: gift product from the company catalogue */
   giftProduct?: string;
   /** coupon only */
   discount?: CouponDiscount;
-  /** coupon only: birthday = birth month of each customer (BR-20), other = admin date range */
+  /** coupon only — minimum invoice value in VND (FR-10) */
+  minOrder?: number;
   occasion?: "birthday" | "other";
-  /** ISO; absent for birthday coupons */
   startAt?: string;
   endAt?: string;
-  /** Remaining quantity; null = "Áp dụng toàn bộ" (unlimited) — BR-23, FR-19 */
+  /** Remaining quantity. Vouchers always have a number; null = unlimited (coupons only). */
   stock: number | null;
   status: "active" | "stopped";
+  /** Bumped on every save — detects two Admins editing the same offer */
+  version: number;
 }
 
-/** customer_offers — "Ưu đãi của tôi". Content is a snapshot at claim time (BR-29). */
+/** customer_offers — "Ưu đãi của tôi". A snapshot at claim time, including ranks and conditions (BR-29). */
 export interface CustomerOffer {
   id: string;
   customerId: string;
@@ -104,21 +146,35 @@ export interface CustomerOffer {
   description: string;
   emoji: string;
   code: string;
-  /** Points spent (0 for coupons) */
   cost: number;
   giftProduct?: string;
   discount?: CouponDiscount;
+  minOrder?: number;
+  tiers: TierId[];
   claimedAt: string;
   expiresAt: string;
-  /** UC-10 step 8 / BR-24 — each QR can be used once */
   status: "unused" | "used";
+  /** BR-24 — held for an unpaid invoice; the app still shows "Chưa dùng" */
+  hold?: { invoiceId: string; at: string };
   usedAt?: string;
   usedInvoiceId?: string;
+  /** gift = handed over with "Đổi quà bằng voucher", no invoice */
+  usedVia?: "invoice" | "gift";
 }
 
-export type NotificationKind = "earn" | "redeem" | "save" | "tier" | "welcome" | "delayed" | "reversal";
+export type NotificationKind =
+  | "earn"
+  | "redeem"
+  | "save"
+  | "gift"
+  | "tier"
+  | "welcome"
+  | "delayed"
+  | "reversal"
+  | "expire"
+  | "expiry_reminder"
+  | "retention";
 
-/** notifications — FR-08 */
 export interface AppNotification {
   id: string;
   customerId: string;
@@ -127,9 +183,13 @@ export interface AppNotification {
   body: string;
   createdAt: string;
   read: boolean;
+  /** push when the customer is signed in to the app, SMS otherwise */
+  channel: "push" | "sms";
+  delivery: "sent" | "failed";
+  attempts: number;
 }
 
-/** sync_queue — UC-01 EF-01 retry queue */
+/** sync_queue — sale waiting for Loyalty; keeps the rate and time POS recorded (BR-15) */
 export interface QueuedPurchase {
   kind?: "purchase";
   id: string;
@@ -137,10 +197,10 @@ export interface QueuedPurchase {
   invoiceId: string;
   amount: number;
   discount?: number;
+  rate: number;
   createdAt: string;
 }
 
-/** sync_queue — UC-07 EF-02: point deduction waiting for Loyalty to come back */
 export interface QueuedReturn {
   kind: "return";
   id: string;
@@ -152,38 +212,31 @@ export interface QueuedReturn {
 
 export type QueuedItem = QueuedPurchase | QueuedReturn;
 
-/** invoice_lines — POS sale line; `returnedQty` grows with each accepted return */
 export interface InvoiceLine {
   productId: string;
   name: string;
   price: number;
   qty: number;
   returnedQty: number;
-  /** A9: clearance-sale items can't be returned */
   clearance?: boolean;
 }
 
-/** UC-07 AF-02 — opened items are only accepted when defective or wrong item */
 export type ReturnCondition = "sealed" | "defective" | "opened";
 
-/** invoice_returns — one accepted return on an invoice (UC-07) */
 export interface InvoiceReturn {
   id: string;
   createdAt: string;
   lines: { productId: string; qty: number; condition: ReturnCondition }[];
-  /** Value of returned goods at invoice price (before coupon) — basis for points (AF-01) */
+  /** Returned goods at invoice price */
   value: number;
-  /** Refunded to the customer via the original payment method (BR-14), coupon share deducted */
+  /** BR-30 — value × paid ÷ subtotal, rounded down to the đồng */
   refund: number;
-  /** deducted = points taken back; queued = waiting for Loyalty (EF-02); no_points = original sale earned nothing (EF-03) */
   pointStatus: "deducted" | "queued" | "no_points";
   points: number;
 }
 
-/** invoices — POS sale record kept by the POS; Loyalty only sees what POS sends (BR-14) */
 export interface Invoice {
   id: string;
-  /** Absent for walk-in guests (UC-07 EF-03) */
   customerId?: string;
   lines: InvoiceLine[];
   subtotal: number;
@@ -191,32 +244,53 @@ export interface Invoice {
   paid: number;
   createdAt: string;
   returns: InvoiceReturn[];
+  /** BR-43 — the order count was already reduced once for this invoice */
+  orderDecremented?: boolean;
 }
 
-/** Minimum points earned in 12 months for each tier above Thành viên (BR-28, FR-17) */
-export interface TierThresholds {
-  silver: number;
-  gold: number;
-  vip: number;
+/** BR-45 — account suspected of using a higher-rank offer and then returning goods to lose that rank */
+export interface RiskFlag {
+  id: string;
+  customerId: string;
+  invoiceId: string;
+  returnId: string;
+  offers: { name: string; code: string; requiredTier: TierId; usedAt: string }[];
+  lostTier: TierId;
+  newTier: TierId;
+  at: string;
+  status: "open" | "cleared" | "restricted";
+  action?: "clear" | "block_redeem" | "block_privileged";
+  reason?: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
 }
 
-/** loyalty_settings — FR-02, FR-17 */
 export interface Settings {
   /** VND per 1 point */
   earnRate: number;
-  /** Thresholds in force now */
-  tierThresholds: TierThresholds;
-  /** Saved by Admin, applied at the next tier review period (BR-18); null = nothing pending */
-  pendingTierThresholds: TierThresholds | null;
-  /** Bumped on every config save — detects two Admins editing at once (UC-08 EF-03) */
+  tierRules: TierRules;
+  /** Saved by Admin, applied from the next cycle (BR-18) */
+  pendingTierRules: TierRules | null;
+  /** BR-41 — paid goods value from which an invoice counts as one order */
+  minOrderValue: number;
+  pendingMinOrderValue: number | null;
   configVersion: number;
-  /** Demo switches */
+  /** Cycle currently open, e.g. "2026-H2" */
+  currentCycleId: string;
+  /** Demo clock: milliseconds added to the real time so jobs can be shown */
+  clockOffsetMs: number;
+  /** When existing customers and old points were brought into the programme (once) */
+  initializedAt: string | null;
   loyaltyOffline: boolean;
   simulateOutOfStock: boolean;
   simulateOfferStopped: boolean;
   simulateSystemError: boolean;
   simulateRegisterError: boolean;
   simulateConfigError: boolean;
+  /** Next scheduled job stops half-way; running it again must not double-process */
+  simulateJobError: boolean;
+  /** Next notification fails to send; the transaction itself is unaffected */
+  simulateNotifyError: boolean;
 }
 
 export interface SystemLogEntry {
@@ -224,21 +298,26 @@ export interface SystemLogEntry {
   at: string;
   ref: string;
   message: string;
-  /** Who made the change — BR-17 config audit */
   actor?: string;
+  before?: string;
+  after?: string;
   level: "info" | "success" | "warn" | "error";
 }
 
 export interface LoyaltyState {
   customers: Customer[];
+  buckets: PointBucket[];
   transactions: PointTransaction[];
   offers: Offer[];
   customerOffers: CustomerOffer[];
   notifications: AppNotification[];
   queue: QueuedItem[];
   invoices: Invoice[];
+  riskFlags: RiskFlag[];
+  /** Reminders already sent (one per milestone) */
+  reminderKeys: string[];
   settings: Settings;
   log: SystemLogEntry[];
-  /** Customer signed in on the demo app; "" = signed out (self sign-up screen) */
+  /** Customer signed in on the demo app; "" = signed out */
   activeCustomerId: string;
 }

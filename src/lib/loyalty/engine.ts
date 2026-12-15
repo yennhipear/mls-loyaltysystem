@@ -7,34 +7,54 @@ import type {
   InvoiceLine,
   InvoiceReturn,
   LoyaltyState,
-  ReturnCondition,
-  Offer,
-  PointTransaction,
   NotificationPrefs,
+  Offer,
+  PointBucket,
+  PointTransaction,
+  ReturnCondition,
+  RiskFlag,
   SystemLogEntry,
   Tier,
   TierId,
-  TierThresholds,
+  TierRules,
 } from "./types";
 
-/** BR-28 — default thresholds (points earned in the last 12 months). Admin can change them (UC-08). */
-export const DEFAULT_THRESHOLDS: TierThresholds = { silver: 200, gold: 600, vip: 2000 };
+/** BR-01 — default 1.000đ = 1 point */
+export const DEFAULT_EARN_RATE = 1000;
+/** BR-40 — default rank rules: orders AND spend within one six-month cycle */
+export const DEFAULT_TIER_RULES: TierRules = {
+  silver: { orders: 3, spend: 1_000_000 },
+  gold: { orders: 10, spend: 4_000_000 },
+  vip: { orders: 15, spend: 7_000_000 },
+};
+/** BR-41 — an invoice counts as one order from this paid goods value */
+export const DEFAULT_MIN_ORDER_VALUE = 50_000;
+/** BR-46 — accounts created fewer than this many days before a cycle ends skip that close */
+export const NEW_ACCOUNT_PROTECTION_DAYS = 60;
+/** BR-24 — an offer held for an unpaid invoice is released after this long */
+export const HOLD_MINUTES = 15;
 
-/** BR-27 — tier ladder for the given thresholds */
-export function tiersFor(th: TierThresholds = DEFAULT_THRESHOLDS): Tier[] {
+const TIER_IDS: TierId[] = ["member", "silver", "gold", "vip"];
+const TIER_NAMES: Record<TierId, string> = { member: "Thành viên", silver: "Bạc", gold: "Vàng", vip: "Kim cương" };
+
+export function tiersFor(rules: TierRules = DEFAULT_TIER_RULES): Tier[] {
   return [
-    { id: "member", name: "Thành viên", minPoints: 0 },
-    { id: "silver", name: "Bạc", minPoints: th.silver },
-    { id: "gold", name: "Vàng", minPoints: th.gold },
-    { id: "vip", name: "Kim cương", minPoints: th.vip },
+    { id: "member", name: TIER_NAMES.member, orders: 0, spend: 0 },
+    { id: "silver", name: TIER_NAMES.silver, ...rules.silver },
+    { id: "gold", name: TIER_NAMES.gold, ...rules.gold },
+    { id: "vip", name: TIER_NAMES.vip, ...rules.vip },
   ];
 }
 
-export const TIERS: Tier[] = tiersFor(DEFAULT_THRESHOLDS);
-const tierRank = (id: TierId) => TIERS.findIndex((t) => t.id === id);
+export const TIERS: Tier[] = tiersFor(DEFAULT_TIER_RULES);
+export const tierRank = (id: TierId) => TIER_IDS.indexOf(id);
+const maxTier = (a: TierId, b: TierId): TierId => (tierRank(a) >= tierRank(b) ? a : b);
 
-export const LOYALTY_TIMEOUT_MS = 3000; // UC-01 EF-01
+export const LOYALTY_TIMEOUT_MS = 3000;
 const VN_OFFSET_MS = 7 * 3600_000; // Asia/Ho_Chi_Minh, no DST
+const DAY_MS = 86_400_000;
+const vnd = (n: number) => `${n.toLocaleString("vi-VN")}đ`;
+const pts = (n: number) => n.toLocaleString("vi-VN");
 
 let counter = 0;
 export function uid(prefix = "id"): string {
@@ -43,38 +63,50 @@ export function uid(prefix = "id"): string {
 }
 
 export function tierName(id: TierId): string {
-  return TIERS.find((t) => t.id === id)?.name ?? id;
+  return TIER_NAMES[id];
 }
 
-/** "Kim cương (VIP)" style label used in eligibility lines */
 export function tierLabel(id: TierId): string {
   return id === "vip" ? "Kim cương (VIP)" : tierName(id);
 }
 
-export function tierForPoints(earned12m: number, th: TierThresholds = DEFAULT_THRESHOLDS): TierId {
+/** BR-40 — highest rank whose order count AND spend are both reached */
+export function tierForProgress(orders: number, spend: number, rules: TierRules = DEFAULT_TIER_RULES): TierId {
   let current: TierId = "member";
-  for (const t of tiersFor(th)) if (earned12m >= t.minPoints) current = t.id;
+  for (const t of tiersFor(rules)) if (orders >= t.orders && spend >= t.spend) current = t.id;
   return current;
 }
 
-/** Progress from the customer's current tier to the next one (current tier is kept until review — BR-13/BR-18). */
-export function tierProgress(tier: TierId, earned12m: number, th: TierThresholds = DEFAULT_THRESHOLDS) {
-  const tiers = tiersFor(th);
-  const idx = tierRank(tier);
-  const current = tiers[idx]!;
-  const next = tiers[idx + 1];
-  if (!next) return { current, next: null, remaining: 0, percent: 100 };
-  const span = next.minPoints - current.minPoints;
-  const percent = span > 0 ? Math.min(100, Math.max(0, ((earned12m - current.minPoints) / span) * 100)) : 100;
-  return { current, next, remaining: Math.max(0, next.minPoints - earned12m), percent };
+/** BR-42 — current rank = higher of the retained rank and the rank reached this cycle */
+export function currentTier(c: Pick<Customer, "retainedTier" | "cycleOrders" | "cycleSpend">, rules: TierRules): TierId {
+  return maxTier(c.retainedTier, tierForProgress(c.cycleOrders, c.cycleSpend, rules));
 }
 
-/**
- * BR-01 (floor), FR-02 (configurable rate). BR-02 (VIP x2) has been removed from the BRD.
- * `amount` is the invoice total BEFORE any coupon discount (decision confirmed by the user).
- */
-export function calcEarnedPoints(amount: number, rate: number): number {
-  return Math.floor(amount / rate);
+/** Progress shown on the app home: what is missing to move up, and to keep the current rank at cycle close. */
+export function tierProgress(c: Pick<Customer, "tier" | "cycleOrders" | "cycleSpend">, rules: TierRules = DEFAULT_TIER_RULES) {
+  const tiers = tiersFor(rules);
+  const idx = tierRank(c.tier);
+  const current = tiers[idx]!;
+  const next = tiers[idx + 1] ?? null;
+  const need = (t: Tier) => ({
+    ordersRemaining: Math.max(0, t.orders - c.cycleOrders),
+    spendRemaining: Math.max(0, t.spend - c.cycleSpend),
+    ordersPercent: t.orders > 0 ? Math.min(100, Math.max(0, (c.cycleOrders / t.orders) * 100)) : 100,
+    spendPercent: t.spend > 0 ? Math.min(100, Math.max(0, (c.cycleSpend / t.spend) * 100)) : 100,
+  });
+  const keepNeed = need(current);
+  return {
+    current,
+    next,
+    up: next ? need(next) : null,
+    /** null for Thành viên — nothing to keep */
+    keep: c.tier === "member" ? null : { ...keepNeed, met: keepNeed.ordersRemaining === 0 && keepNeed.spendRemaining === 0 },
+  };
+}
+
+/** BR-01 / BR-31 — floor of the goods amount actually paid (after discounts and coupon) ÷ rate */
+export function calcEarnedPoints(paidAmount: number, rate: number): number {
+  return Math.max(0, Math.floor(paidAmount / rate));
 }
 
 export function generateCode(prefix = "MLS"): string {
@@ -109,7 +141,6 @@ const fold = (s: string) =>
     .toLowerCase()
     .trim();
 
-/** FR-09 / UC-01 AF-03 — exact lookup by phone or member code. */
 export function findCustomer(state: LoyaltyState, query: string): Customer | undefined {
   const q = query.trim().toUpperCase();
   if (!q) return undefined;
@@ -121,13 +152,11 @@ export function findCustomer(state: LoyaltyState, query: string): Customer | und
 export function searchCustomersByIdentifier(state: LoyaltyState, query: string): Customer[] {
   const raw = query.trim();
   if (raw.length < 3) return [];
-
   if (/^[\d\s()+.-]+$/.test(raw)) {
     const phonePrefix = normalizePhone(raw);
     if (phonePrefix.length < 3) return [];
     return state.customers.filter((customer) => customer.phone.startsWith(phonePrefix)).slice(0, 6);
   }
-
   const codePrefix = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (codePrefix.length < 3) return [];
   return state.customers
@@ -135,7 +164,6 @@ export function searchCustomersByIdentifier(state: LoyaltyState, query: string):
     .slice(0, 6);
 }
 
-/** UC-01 AF-02 — customer forgot the member code: search by name (accent-insensitive). */
 export function searchCustomersByName(state: LoyaltyState, query: string): Customer[] {
   const q = fold(query);
   if (q.length < 2 || /\d/.test(q)) return [];
@@ -143,29 +171,33 @@ export function searchCustomersByName(state: LoyaltyState, query: string): Custo
 }
 
 // ---------------------------------------------------------------------------
-// Dates (Asia/Ho_Chi_Minh)
+// Dates (Asia/Ho_Chi_Minh), cycles and buckets
 // ---------------------------------------------------------------------------
 
 function vnParts(d: Date) {
   const v = new Date(d.getTime() + VN_OFFSET_MS);
   return { y: v.getUTCFullYear(), m: v.getUTCMonth(), day: v.getUTCDate() };
 }
+const vnDate = (y: number, m: number, day = 1) => new Date(Date.UTC(y, m, day) - VN_OFFSET_MS);
 
-/** Last millisecond of the VN calendar month containing `d`. */
 export function endOfMonthVN(d: Date): Date {
   const { y, m } = vnParts(d);
-  return new Date(Date.UTC(y, m + 1, 1) - VN_OFFSET_MS - 1);
+  return new Date(vnDate(y, m + 1).getTime() - 1);
 }
 
 export function startOfMonthVN(d: Date): Date {
   const { y, m } = vnParts(d);
-  return new Date(Date.UTC(y, m, 1) - VN_OFFSET_MS);
+  return vnDate(y, m);
 }
 
-/** Last millisecond of the VN day containing `d`. */
 export function endOfDayVN(d: Date): Date {
   const { y, m, day } = vnParts(d);
-  return new Date(Date.UTC(y, m, day + 1) - VN_OFFSET_MS - 1);
+  return new Date(vnDate(y, m, day + 1).getTime() - 1);
+}
+
+/** Whole VN calendar days from `from` to `to` */
+export function daysUntilVN(from: Date, to: Date): number {
+  return Math.round((endOfDayVN(to).getTime() - endOfDayVN(from).getTime()) / DAY_MS);
 }
 
 export function isBirthdayMonth(customer: Customer, now: Date): boolean {
@@ -174,29 +206,164 @@ export function isBirthdayMonth(customer: Customer, now: Date): boolean {
   return vnParts(now).m === month;
 }
 
-// ---------------------------------------------------------------------------
-// State helpers
-// ---------------------------------------------------------------------------
-
-function log(state: LoyaltyState, ref: string, message: string, level: SystemLogEntry["level"] = "info", now = new Date(), actor?: string): LoyaltyState {
-  const entry: SystemLogEntry = { id: uid("log"), at: now.toISOString(), ref, message, level, ...(actor ? { actor } : {}) };
-  return { ...state, log: [entry, ...state.log].slice(0, 80) };
+/** The demo clock: real time plus the offset set from the admin "Tác vụ" panel. */
+export function demoNow(state: LoyaltyState): Date {
+  return new Date(Date.now() + (state.settings.clockOffsetMs || 0));
 }
 
-/** UC-06 — notification kind → preference group; null = always sent */
+export interface Cycle {
+  id: string;
+  start: Date;
+  end: Date;
+}
+
+/** BR-28 — fixed cycles 01/01–30/06 and 01/07–31/12, Vietnam time */
+export function cycleOf(d: Date): Cycle {
+  const { y, m } = vnParts(d);
+  const first = m < 6;
+  const start = vnDate(y, first ? 0 : 6);
+  const end = new Date(vnDate(first ? y : y + 1, first ? 6 : 0).getTime() - 1);
+  return { id: `${y}-H${first ? 1 : 2}`, start, end };
+}
+
+export function cycleById(id: string): Cycle {
+  const y = Number(id.slice(0, 4));
+  return cycleOf(vnDate(y, id.endsWith("H1") ? 0 : 6, 2));
+}
+
+export const nextCycle = (c: Cycle): Cycle => cycleOf(new Date(c.end.getTime() + 1));
+
+/** BR-46 — the end of the cycle that will actually close for this customer */
+export function effectiveCycleEnd(c: Customer, now: Date): Date {
+  const cyc = cycleOf(now);
+  return c.skipCloseCycleId === cyc.id ? nextCycle(cyc).end : cyc.end;
+}
+
+export function monthKey(d: Date): string {
+  const { y, m } = vnParts(d);
+  return `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+/** BR-34 — a month's points expire at the end of the same month one year later (01/2026 → 31/01/2027) */
+export function bucketExpiry(key: string): Date {
+  const y = Number(key.slice(0, 4));
+  const m = Number(key.slice(5, 7)) - 1;
+  return new Date(vnDate(y + 1, m + 1).getTime() - 1);
+}
+
+export function bucketLabel(b: PointBucket): string {
+  return b.month === "legacy" ? "Điểm kế thừa" : `Tháng ${b.month.slice(5, 7)}/${b.month.slice(0, 4)}`;
+}
+
+const bucketOrder = (a: PointBucket, b: PointBucket) =>
+  a.month === "legacy" ? -1 : b.month === "legacy" ? 1 : a.expiresAt.localeCompare(b.expiresAt);
+
+/** Buckets of a customer, oldest first (legacy points are always the oldest) */
+export function customerBuckets(state: LoyaltyState, customerId: string): PointBucket[] {
+  return state.buckets.filter((b) => b.customerId === customerId).sort(bucketOrder);
+}
+
+const isLive = (b: PointBucket, now: Date) => !b.sweptAt && new Date(b.expiresAt).getTime() >= now.getTime();
+
+/** BR-34 — points past their expiry can't be spent even before the expiry job has run */
+export function spendableBalance(state: LoyaltyState, customerId: string, now = new Date()): number {
+  const c = state.customers.find((x) => x.id === customerId);
+  if (!c) return 0;
+  const live = state.buckets.filter((b) => b.customerId === customerId && isLive(b, now)).reduce((s, b) => s + b.remaining, 0);
+  return live - c.debt;
+}
+
+/** New points fill a negative balance first, the rest goes to the bucket of the month they were earned. */
+function credit(state: LoyaltyState, customerId: string, points: number, at: Date): { state: LoyaltyState; covered: number } {
+  const c = state.customers.find((x) => x.id === customerId);
+  if (!c || points <= 0) return { state, covered: 0 };
+  const covered = Math.min(points, c.debt);
+  const rest = points - covered;
+  const key = monthKey(at);
+  const existing = state.buckets.find((b) => b.customerId === customerId && b.month === key && !b.sweptAt);
+  const buckets = existing
+    ? state.buckets.map((b) => (b.id === existing.id ? { ...b, earned: b.earned + points, remaining: b.remaining + rest } : b))
+    : [
+        ...state.buckets,
+        { id: `bk_${customerId}_${key}_${state.buckets.length}`, customerId, month: key, earned: points, remaining: rest, expiresAt: bucketExpiry(key).toISOString() },
+      ];
+  return {
+    state: { ...state, buckets, customers: state.customers.map((x) => (x.id === customerId ? { ...x, balance: x.balance + points, debt: x.debt - covered } : x)) },
+    covered,
+  };
+}
+
+/** Takes points from the oldest bucket first (FIFO). `allowDebt` is only for returns. */
+function debit(state: LoyaltyState, customerId: string, points: number, now: Date, allowDebt: boolean): LoyaltyState {
+  if (points <= 0) return state;
+  let left = points;
+  const take = new Map<string, number>();
+  for (const b of customerBuckets(state, customerId)) {
+    if (left === 0) break;
+    if (!isLive(b, now) || b.remaining <= 0) continue;
+    const t = Math.min(b.remaining, left);
+    take.set(b.id, t);
+    left -= t;
+  }
+  if (left > 0 && !allowDebt) throw new Error("Not enough points");
+  return {
+    ...state,
+    buckets: state.buckets.map((b) => (take.has(b.id) ? { ...b, remaining: b.remaining - take.get(b.id)! } : b)),
+    customers: state.customers.map((x) => (x.id === customerId ? { ...x, balance: x.balance - points, debt: x.debt + left } : x)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Log and notifications
+// ---------------------------------------------------------------------------
+
+function log(
+  state: LoyaltyState,
+  ref: string,
+  message: string,
+  level: SystemLogEntry["level"] = "info",
+  now = new Date(),
+  actor?: string,
+  change?: { before: string; after: string },
+): LoyaltyState {
+  const entry: SystemLogEntry = { id: uid("log"), at: now.toISOString(), ref, message, level, ...(actor ? { actor } : {}), ...(change ?? {}) };
+  return { ...state, log: [entry, ...state.log].slice(0, 200) };
+}
+
+export { log as appendLog };
+
+/** UC-06 — notification kind → preference; null = always sent */
 export function notifGroup(kind: AppNotification["kind"]): keyof NotificationPrefs | null {
-  if (kind === "tier") return "tier";
-  if (kind === "save" || kind === "redeem") return "offers";
-  if (kind === "welcome") return null;
-  return "points";
+  switch (kind) {
+    case "welcome":
+      return null;
+    case "delayed":
+      return "transaction";
+    case "earn":
+    case "reversal":
+    case "expire":
+      return "points";
+    case "redeem":
+    case "save":
+    case "gift":
+      return "offers";
+    case "tier":
+      return "tier";
+    case "expiry_reminder":
+      return "expiry";
+    case "retention":
+      return "retention";
+  }
 }
 
-export const DEFAULT_NOTIF_PREFS: NotificationPrefs = { points: true, tier: true, offers: true };
+export const DEFAULT_NOTIF_PREFS: NotificationPrefs = { transaction: true, points: true, offers: true, tier: true, expiry: true, retention: true };
+/** NFR — a failed notification is retried this many times; the transaction never depends on it */
+export const NOTIFY_MAX_ATTEMPTS = 3;
 
 export function wantsNotification(state: LoyaltyState, customerId: string, kind: AppNotification["kind"]): boolean {
   const g = notifGroup(kind);
   if (!g) return true;
-  const prefs = state.customers.find((c) => c.id === customerId)?.notifPrefs ?? DEFAULT_NOTIF_PREFS;
+  const prefs = { ...DEFAULT_NOTIF_PREFS, ...state.customers.find((c) => c.id === customerId)?.notifPrefs };
   return prefs[g];
 }
 
@@ -204,34 +371,54 @@ export function setNotificationPrefs(state: LoyaltyState, customerId: string, pr
   return { ...state, customers: state.customers.map((c) => (c.id === customerId ? { ...c, notifPrefs: prefs } : c)) };
 }
 
-export type HistoryFilter = "all" | "earn" | "redeem" | "reversal";
+function notify(state: LoyaltyState, n: Pick<AppNotification, "customerId" | "kind" | "title" | "body" | "createdAt">): LoyaltyState {
+  if (!wantsNotification(state, n.customerId, n.kind)) return state;
+  const channel = state.activeCustomerId === n.customerId ? "push" : "sms";
+  const failed = state.settings.simulateNotifyError;
+  let next: LoyaltyState = {
+    ...state,
+    notifications: [{ ...n, id: uid("ntf"), read: false, channel, delivery: failed ? "failed" : "sent", attempts: failed ? NOTIFY_MAX_ATTEMPTS : 1 }, ...state.notifications],
+  };
+  if (failed) {
+    next = { ...next, settings: { ...next.settings, simulateNotifyError: false } };
+    next = log(next, "Thông báo", `Gửi "${n.title}" thất bại sau ${NOTIFY_MAX_ATTEMPTS} lần thử — giao dịch không bị ảnh hưởng`, "error", new Date(n.createdAt));
+  }
+  return next;
+}
 
-/** UC-04 — customer point history, newest first, filtered by transaction type */
+/** Admin re-sends a notification that failed. */
+export function resendNotification(state: LoyaltyState, id: string, now = new Date()): LoyaltyState {
+  const n = state.notifications.find((x) => x.id === id);
+  if (!n || n.delivery !== "failed") return state;
+  const next = { ...state, notifications: state.notifications.map((x) => (x.id === id ? { ...x, delivery: "sent" as const, attempts: x.attempts + 1 } : x)) };
+  return log(next, "Thông báo", `Gửi lại "${n.title}" thành công`, "success", now);
+}
+
+export type HistoryFilter = "all" | "earn" | "deduct";
+
+/** UC-04 — point history, newest first. "deduct" groups exchange, return and expiry. */
 export function pointHistory(state: LoyaltyState, customerId: string, filter: HistoryFilter = "all"): PointTransaction[] {
   return state.transactions
-    .filter((t) => t.customerId === customerId && (filter === "all" || t.type === filter))
+    .filter((t) => t.customerId === customerId && (filter === "all" || (filter === "earn" ? t.type === "earn" : t.type !== "earn")))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-function notify(state: LoyaltyState, n: Omit<AppNotification, "id" | "read">): LoyaltyState {
-  if (!wantsNotification(state, n.customerId, n.kind)) return state;
-  return { ...state, notifications: [{ ...n, id: uid("ntf"), read: false }, ...state.notifications] };
+/** UC-04 — the customer's invoices, newest first */
+export function orderHistory(state: LoyaltyState, customerId: string): Invoice[] {
+  return state.invoices.filter((i) => i.customerId === customerId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export { log as appendLog };
-
 // ---------------------------------------------------------------------------
-// UC-03 — Register member
+// UC-03 — Register member, OTP
 // ---------------------------------------------------------------------------
 
-export type RegisterError = "invalid_phone" | "invalid_name" | "invalid_birthday" | "duplicate" | "system_error";
+export type RegisterError = "invalid_phone" | "invalid_name" | "invalid_birthday" | "no_consent" | "duplicate" | "system_error";
 export type RegisterResult =
   | { ok: true; state: LoyaltyState; customer: Customer }
   | { ok: false; state: LoyaltyState; reason: RegisterError; existing?: Customer };
 
-/** Steps 2–3 / EF-02 — field validation before submitting (no state change). */
 export function validateRegistration(
-  state: LoyaltyState,
+  _state: LoyaltyState,
   input: { phone: string; name: string; birthday?: string },
   now = new Date(),
 ): RegisterError | null {
@@ -246,7 +433,7 @@ export function validateRegistration(
 
 export function registerMember(
   state: LoyaltyState,
-  input: { phone: string; name: string; birthday?: string; channel: "pos" | "app" },
+  input: { phone: string; name: string; birthday?: string; channel: "pos" | "app"; consent: boolean },
   now = new Date(),
 ): RegisterResult {
   const phone = normalizePhone(input.phone);
@@ -254,21 +441,23 @@ export function registerMember(
   const birthday = input.birthday || undefined;
   const invalid = validateRegistration(state, { phone, name, ...(birthday ? { birthday } : {}) }, now);
   if (invalid) return { ok: false, state, reason: invalid };
+  // BR-36 — no account without agreeing to the personal-data policy
+  if (!input.consent) return { ok: false, state, reason: "no_consent" };
 
-  // Step 5 / EF-01 / BR-07
   const existing = state.customers.find((c) => c.phone === phone);
   if (existing) {
-    const next = log(state, "UC-03 EF-01", `Số ${phone} đã có tài khoản ${existing.memberCode} — từ chối đăng ký, gợi ý tra cứu`, "warn", now);
+    const next = log(state, "Đăng ký", `Số ${phone} đã có tài khoản ${existing.memberCode} — từ chối đăng ký, gợi ý tra cứu`, "warn", now);
     return { ok: false, state: next, reason: "duplicate", existing };
   }
 
-  // EF-03 simulation — nothing half-created
   if (state.settings.simulateRegisterError) {
     let next: LoyaltyState = { ...state, settings: { ...state.settings, simulateRegisterError: false } };
-    next = log(next, "UC-03 EF-03", "Lỗi hệ thống khi tạo tài khoản — không tạo tài khoản dở dang", "error", now);
+    next = log(next, "Đăng ký", "Lỗi hệ thống khi tạo tài khoản — không tạo tài khoản dở dang", "error", now);
     return { ok: false, state: next, reason: "system_error" };
   }
 
+  const cyc = cycleOf(now);
+  const protectedFirstClose = cyc.end.getTime() - now.getTime() < NEW_ACCOUNT_PROTECTION_DAYS * DAY_MS;
   const seq = 400 + state.customers.length;
   const customer: Customer = {
     id: uid("cus"),
@@ -277,10 +466,15 @@ export function registerMember(
     name,
     ...(birthday ? { birthday } : {}),
     tier: "member",
+    retainedTier: "member",
     balance: 0,
-    earned12m: 0,
+    debt: 0,
+    cycleOrders: 0,
+    cycleSpend: 0,
+    ...(protectedFirstClose ? { skipCloseCycleId: cyc.id } : {}),
     joinedAt: now.toISOString(),
     channel: input.channel,
+    consentAt: now.toISOString(),
   };
   let next: LoyaltyState = { ...state, customers: [...state.customers, customer] };
   next = notify(next, {
@@ -292,20 +486,52 @@ export function registerMember(
   });
   next = log(
     next,
-    input.channel === "app" ? "UC-03 AF-02" : "UC-03 B6",
-    `Tạo tài khoản ${customer.memberCode} (${customer.name})${birthday ? "" : ", chưa khai báo ngày sinh"} — hạng Thành viên, 0 điểm`,
+    "Đăng ký",
+    `Tạo tài khoản ${customer.memberCode} (${customer.name}) tại ${input.channel === "app" ? "App" : "quầy"} — đã đồng ý chính sách dữ liệu${
+      protectedFirstClose ? "; đăng ký sát cuối kỳ nên bỏ qua kỳ chốt đầu tiên" : ""
+    }`,
     "success",
     now,
   );
   return { ok: true, state: next, customer };
 }
 
-/** BR-26 — only store staff can set/change the birthday. */
-export function updateBirthday(state: LoyaltyState, customerId: string, birthday: string, now = new Date()): LoyaltyState {
+/** BR-26 — only store staff can set/change the birthday; old and new values are logged. */
+export function updateBirthday(state: LoyaltyState, customerId: string, birthday: string, now = new Date(), actor = "Nhân viên quầy"): LoyaltyState {
   const c = state.customers.find((x) => x.id === customerId);
   if (!c) return state;
   const next = { ...state, customers: state.customers.map((x) => (x.id === customerId ? { ...x, birthday } : x)) };
-  return log(next, "BR-26", `Nhân viên cập nhật ngày sinh cho ${c.memberCode}`, "info", now);
+  return log(next, "Ngày sinh", `Cập nhật ngày sinh cho ${c.memberCode}`, "info", now, actor, { before: c.birthday ?? "chưa có", after: birthday });
+}
+
+/** Draft values from the BRD: code valid 5 minutes, 5 wrong tries, then a 15-minute lock */
+export const OTP_TTL_MINUTES = 5;
+export const OTP_MAX_ATTEMPTS = 5;
+export const OTP_LOCK_MINUTES = 15;
+
+export interface OtpSession {
+  code: string;
+  sentAt: string;
+  attempts: number;
+  lockedUntil?: string;
+}
+
+export type OtpResult =
+  | { ok: true }
+  | { ok: false; reason: "locked" | "expired" | "wrong"; session: OtpSession; attemptsLeft: number };
+
+export function verifyOtp(session: OtpSession, input: string, now = new Date()): OtpResult {
+  if (session.lockedUntil && now.getTime() < new Date(session.lockedUntil).getTime()) return { ok: false, reason: "locked", session, attemptsLeft: 0 };
+  if (now.getTime() - new Date(session.sentAt).getTime() > OTP_TTL_MINUTES * 60_000) {
+    return { ok: false, reason: "expired", session, attemptsLeft: Math.max(0, OTP_MAX_ATTEMPTS - session.attempts) };
+  }
+  if (input.trim() === session.code) return { ok: true };
+  const attempts = session.attempts + 1;
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    const lockedUntil = new Date(now.getTime() + OTP_LOCK_MINUTES * 60_000).toISOString();
+    return { ok: false, reason: "locked", session: { ...session, attempts, lockedUntil }, attemptsLeft: 0 };
+  }
+  return { ok: false, reason: "wrong", session: { ...session, attempts }, attemptsLeft: OTP_MAX_ATTEMPTS - attempts };
 }
 
 // ---------------------------------------------------------------------------
@@ -315,32 +541,55 @@ export function updateBirthday(state: LoyaltyState, customerId: string, birthday
 export interface EarnOutcome {
   customer: Customer;
   points: number;
-  /** Part of the earned points used to fill a negative balance first (BR-12) */
   coveredNegative: number;
   tierUpgradedTo?: TierId;
+  /** BR-32 — this invoice was already processed; nothing was added again */
+  duplicate: boolean;
+  countedOrder: boolean;
+  /** Sale recorded in a cycle that is already closed: wallet points only, no rank progress */
+  lateForCycle: boolean;
 }
 
-export function applyPurchase(
-  state: LoyaltyState,
-  input: { customerId: string; invoiceId: string; amount: number; discount?: number; delayed?: boolean },
-  now = new Date(),
-): { state: LoyaltyState; outcome: EarnOutcome } {
+export interface PurchaseInput {
+  customerId: string;
+  invoiceId: string;
+  /** Goods amount actually paid, after discounts and coupon (BR-31) */
+  amount: number;
+  discount?: number;
+  delayed?: boolean;
+  /** When POS recorded the sale; defaults to now */
+  occurredAt?: string;
+  /** Rate in force when POS recorded the sale (BR-15); defaults to the current rate */
+  rate?: number;
+}
+
+export function applyPurchase(state: LoyaltyState, input: PurchaseInput, now = new Date()): { state: LoyaltyState; outcome: EarnOutcome } {
   const customer = state.customers.find((c) => c.id === input.customerId);
   if (!customer) throw new Error("Customer not found");
-  const { earnRate, tierThresholds } = state.settings;
-  // Points on the total before the coupon discount
-  const points = calcEarnedPoints(input.amount, earnRate);
-  const coveredNegative = customer.balance < 0 ? Math.min(points, -customer.balance) : 0;
 
-  const earned12m = customer.earned12m + points;
-  const newTier = tierForPoints(earned12m, tierThresholds);
+  // BR-32 — one invoice is only ever processed once
+  if (state.transactions.some((t) => t.type === "earn" && t.invoiceId === input.invoiceId)) {
+    return {
+      state: log(state, "Tích điểm", `Hoá đơn #${input.invoiceId} đã được xử lý — bỏ qua bản gửi lại, không cộng điểm lần hai`, "warn", now),
+      outcome: { customer, points: 0, coveredNegative: 0, duplicate: true, countedOrder: false, lateForCycle: false },
+    };
+  }
+
+  const { tierRules, minOrderValue } = state.settings;
+  const rate = input.rate ?? state.settings.earnRate;
+  const at = input.occurredAt ? new Date(input.occurredAt) : now;
+  const points = calcEarnedPoints(input.amount, rate);
+  const lateForCycle = at.getTime() < cycleOf(now).start.getTime();
+  const countedOrder = !lateForCycle && input.amount >= minOrderValue;
+
+  const credited = credit(state, customer.id, points, at);
+  const before = credited.state.customers.find((c) => c.id === customer.id)!;
+  const progressed: Customer = lateForCycle
+    ? before
+    : { ...before, cycleSpend: before.cycleSpend + input.amount, cycleOrders: before.cycleOrders + (countedOrder ? 1 : 0) };
+  const newTier = currentTier(progressed, tierRules);
   const upgraded = tierRank(newTier) > tierRank(customer.tier);
-  const updated: Customer = {
-    ...customer,
-    balance: customer.balance + points,
-    earned12m,
-    tier: upgraded ? newTier : customer.tier,
-  };
+  const updated: Customer = { ...progressed, tier: newTier };
 
   const tx: PointTransaction = {
     id: uid("tx"),
@@ -350,16 +599,17 @@ export function applyPurchase(
     title: `Mua hàng - Hoá đơn #${input.invoiceId}`,
     invoiceId: input.invoiceId,
     amount: input.amount,
-    rate: earnRate,
+    rate,
     ...(input.discount ? { discount: input.discount } : {}),
     ...(input.delayed ? { delayed: true } : {}),
-    createdAt: now.toISOString(),
+    ...(countedOrder ? { countedOrder: true } : {}),
+    createdAt: at.toISOString(),
   };
 
   let next: LoyaltyState = {
-    ...state,
-    customers: state.customers.map((c) => (c.id === customer.id ? updated : c)),
-    transactions: [tx, ...state.transactions],
+    ...credited.state,
+    customers: credited.state.customers.map((c) => (c.id === customer.id ? updated : c)),
+    transactions: [tx, ...credited.state.transactions],
   };
 
   next = notify(next, {
@@ -367,14 +617,16 @@ export function applyPurchase(
     kind: input.delayed ? "delayed" : "earn",
     title: input.delayed ? "Điểm đã được cộng bù" : "Tích điểm thành công",
     body: input.delayed
-      ? `Xin lỗi vì sự chậm trễ! +${points} điểm từ hoá đơn #${input.invoiceId} đã được cộng vào tài khoản.`
-      : `Bạn vừa nhận +${points} điểm từ hoá đơn #${input.invoiceId}.${coveredNegative ? ` ${coveredNegative} điểm đã bù vào số dư âm.` : ""}`,
+      ? `Xin lỗi vì sự chậm trễ! +${pts(points)} điểm từ hoá đơn #${input.invoiceId} đã được cộng vào tài khoản.`
+      : `Bạn vừa nhận +${pts(points)} điểm từ hoá đơn #${input.invoiceId}.${credited.covered ? ` ${pts(credited.covered)} điểm đã bù vào số dư âm.` : ""}`,
     createdAt: now.toISOString(),
   });
   next = log(
     next,
-    input.delayed ? "UC-01 EF-01" : "UC-01 B5-6",
-    `${customer.memberCode}: ${input.amount.toLocaleString("vi-VN")}đ${input.discount ? ` (trước coupon −${input.discount.toLocaleString("vi-VN")}đ)` : ""} ÷ ${earnRate.toLocaleString("vi-VN")} = +${points} điểm${coveredNegative ? ` (bù âm ${coveredNegative})` : ""}`,
+    "Tích điểm",
+    `${customer.memberCode}: thanh toán ${vnd(input.amount)}${input.discount ? ` (đã trừ coupon ${vnd(input.discount)})` : ""} ÷ ${vnd(rate)} = +${pts(points)} điểm${
+      credited.covered ? ` (bù âm ${pts(credited.covered)})` : ""
+    }${lateForCycle ? " — giao dịch thuộc kỳ đã chốt, chỉ cộng ví điểm" : countedOrder ? " · +1 đơn hợp lệ" : ` · dưới ${vnd(minOrderValue)}, không tính đơn`}`,
     "success",
     now,
   );
@@ -384,43 +636,50 @@ export function applyPurchase(
       customerId: customer.id,
       kind: "tier",
       title: `Chúc mừng! Bạn đã lên hạng ${tierLabel(newTier)}`,
-      body: `Tổng điểm tích luỹ 12 tháng đạt ${earned12m.toLocaleString("vi-VN")} điểm.`,
+      body: `Bạn đã đạt ${updated.cycleOrders} đơn hợp lệ và chi tiêu ${vnd(updated.cycleSpend)} trong kỳ này.`,
       createdAt: now.toISOString(),
     });
-    next = log(next, "FR-06", `${customer.memberCode} nâng hạng ${tierName(customer.tier)} → ${tierLabel(newTier)}`, "success", now);
+    next = log(next, "Nâng hạng", `${customer.memberCode} nâng hạng ${tierName(customer.tier)} → ${tierLabel(newTier)}`, "success", now);
   }
 
   return {
     state: next,
-    outcome: { customer: updated, points, coveredNegative, ...(upgraded ? { tierUpgradedTo: newTier } : {}) },
+    outcome: { customer: updated, points, coveredNegative: credited.covered, ...(upgraded ? { tierUpgradedTo: newTier } : {}), duplicate: false, countedOrder, lateForCycle },
   };
 }
 
-/** UC-01 EF-01 — store purchase in retry queue when Loyalty is unreachable. */
+/** Loyalty unreachable — keep the sale with the rate and time POS recorded it. */
 export function queuePurchase(state: LoyaltyState, input: { customerId: string; invoiceId: string; amount: number; discount?: number }, now = new Date()): LoyaltyState {
+  if (state.queue.some((q) => q.kind !== "return" && q.invoiceId === input.invoiceId)) return state;
   const next: LoyaltyState = {
     ...state,
-    queue: [...state.queue, { id: uid("q"), ...input, createdAt: now.toISOString() }],
+    queue: [...state.queue, { id: uid("q"), ...input, rate: state.settings.earnRate, createdAt: now.toISOString() }],
   };
-  return log(next, "UC-01 EF-01", `Loyalty không phản hồi sau 3s — hoá đơn #${input.invoiceId} vào hàng đợi đồng bộ`, "warn", now);
+  return log(next, "Hàng đợi", `Loyalty không phản hồi sau 3s — hoá đơn #${input.invoiceId} vào hàng đợi đồng bộ (giữ tỷ lệ ${vnd(state.settings.earnRate)}/điểm)`, "warn", now);
 }
 
-/** Replays the queue in order — a queued sale is credited before a queued return of that sale is deducted. */
+/** Replays the queue: sales first (with their own rate and time), then the returns that were waiting. */
 export function syncQueue(state: LoyaltyState, now = new Date()): { state: LoyaltyState; synced: number } {
   let next: LoyaltyState = { ...state, queue: [] };
-  for (const q of state.queue) {
-    if (q.kind === "return") next = applyReturnPoints(next, { invoiceId: q.invoiceId, returnId: q.returnId, delayed: true }, now).state;
-    else next = applyPurchase(next, { customerId: q.customerId, invoiceId: q.invoiceId, amount: q.amount, ...(q.discount ? { discount: q.discount } : {}), delayed: true }, now).state;
+  const sales = state.queue.filter((q) => q.kind !== "return");
+  const returns = state.queue.filter((q) => q.kind === "return");
+  for (const q of sales) {
+    if (q.kind === "return") continue;
+    next = applyPurchase(next, { customerId: q.customerId, invoiceId: q.invoiceId, amount: q.amount, ...(q.discount ? { discount: q.discount } : {}), delayed: true, occurredAt: q.createdAt, rate: q.rate }, now).state;
+  }
+  for (const q of returns) {
+    if (q.kind !== "return") continue;
+    next = applyReturnPoints(next, { invoiceId: q.invoiceId, returnId: q.returnId, delayed: true }, now).state;
   }
   return { state: next, synced: state.queue.length };
 }
 
-/** POS keeps a record of every sale (member or guest) so it can later be returned (UC-07). */
 export function recordSale(
   state: LoyaltyState,
   input: { invoiceId: string; customerId?: string; lines: Omit<InvoiceLine, "returnedQty">[]; discount: number },
   now = new Date(),
 ): LoyaltyState {
+  if (state.invoices.some((i) => i.id === input.invoiceId)) return state;
   const lines = input.lines.map((l) => ({ ...l, returnedQty: 0 }));
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const invoice: Invoice = {
@@ -437,10 +696,9 @@ export function recordSale(
 }
 
 // ---------------------------------------------------------------------------
-// UC-07 — Returns and point reversal
+// UC-07 — Returns: points and rank progress
 // ---------------------------------------------------------------------------
 
-/** A9 — returns accepted within 7 days of purchase */
 export const RETURN_WINDOW_DAYS = 7;
 
 export function findInvoice(state: LoyaltyState, query: string): Invoice | undefined {
@@ -449,16 +707,12 @@ export function findInvoice(state: LoyaltyState, query: string): Invoice | undef
 }
 
 export function returnDeadline(invoice: Invoice): Date {
-  return new Date(new Date(invoice.createdAt).getTime() + RETURN_WINDOW_DAYS * 86400000);
+  return new Date(new Date(invoice.createdAt).getTime() + RETURN_WINDOW_DAYS * DAY_MS);
 }
 
 export type ReturnError = "not_found" | "expired" | "nothing_selected" | "too_many" | "opened" | "clearance";
 export type ReturnLineInput = { productId: string; qty: number; condition: ReturnCondition };
 
-/**
- * UC-07 steps 2–3 / EF-01 — the POS store-policy check (A9). Loyalty is not involved (BR-14).
- * Opened items are only accepted when defective or the wrong item (AF-02); clearance items never.
- */
 export function validateReturn(invoice: Invoice | undefined, lines: ReturnLineInput[], now = new Date()): ReturnError | null {
   if (!invoice) return "not_found";
   if (now.getTime() > returnDeadline(invoice).getTime()) return "expired";
@@ -482,99 +736,115 @@ const RETURN_ERROR_LOG: Record<ReturnError, string> = {
   clearance: "hàng khuyến mãi xả kho/quà tặng kèm",
 };
 
+/** BR-30 — refund = returned goods value × amount paid ÷ invoice subtotal, rounded DOWN to the đồng */
+export function refundFor(value: number, paid: number, subtotal: number): number {
+  return subtotal > 0 ? Math.floor((value * paid) / subtotal) : 0;
+}
+
+/**
+ * BR-30 — points to take back = points earned − points the remaining paid amount is still worth − already taken back.
+ * Example: paid 837.000đ (837 points), refund 153.498đ → 683.502đ left → 683 points → take back 154.
+ */
+export function returnPointsFor(earnedPoints: number, paid: number, cumulativeRefund: number, rate: number, alreadyDeducted: number): number {
+  const remainingPoints = calcEarnedPoints(Math.max(0, paid - cumulativeRefund), rate);
+  return Math.max(0, earnedPoints - remainingPoints - alreadyDeducted);
+}
+
 export type AcceptReturnResult =
   | { ok: true; state: LoyaltyState; invoice: Invoice; ret: InvoiceReturn }
   | { ok: false; state: LoyaltyState; reason: ReturnError };
 
-/**
- * UC-07 step 3 — POS accepts the return and refunds via the original payment method (BR-14).
- * Refund = paid share of the returned goods (coupon discount spread pro rata).
- * Points are handled separately by `applyReturnPoints` / `queueReturn`.
- */
+/** POS accepts the return and refunds via the original payment method. Points are handled separately. */
 export function acceptReturn(state: LoyaltyState, input: { invoiceId: string; lines: ReturnLineInput[] }, now = new Date()): AcceptReturnResult {
   const invoice = findInvoice(state, input.invoiceId);
   const err = validateReturn(invoice, input.lines, now);
   if (err) {
-    // EF-01 — nothing is sent to Loyalty, points unchanged
-    return { ok: false, state: log(state, "UC-07 EF-01", `POS từ chối trả hàng #${input.invoiceId.replace(/^#/, "")} — ${RETURN_ERROR_LOG[err]}. Điểm không thay đổi`, "warn", now), reason: err };
+    return { ok: false, state: log(state, "Trả hàng", `POS từ chối trả hàng #${input.invoiceId.replace(/^#/, "")} — ${RETURN_ERROR_LOG[err]}. Điểm không thay đổi`, "warn", now), reason: err };
   }
   const inv = invoice!;
   const chosen = input.lines.filter((l) => l.qty > 0);
   const value = chosen.reduce((s, l) => s + inv.lines.find((x) => x.productId === l.productId)!.price * l.qty, 0);
-  const refund = inv.subtotal > 0 ? Math.round((inv.paid * value) / inv.subtotal) : 0;
+  const lines = inv.lines.map((l) => {
+    const r = chosen.find((c) => c.productId === l.productId);
+    return r ? { ...l, returnedQty: l.returnedQty + r.qty } : l;
+  });
+  const previousRefunds = inv.returns.reduce((s, r) => s + r.refund, 0);
+  const everythingReturned = lines.every((l) => l.returnedQty >= l.qty);
+  // A full return gives back exactly what was paid, so rounding never leaves a remainder
+  const refund = everythingReturned ? inv.paid - previousRefunds : refundFor(value, inv.paid, inv.subtotal);
   const ret: InvoiceReturn = { id: uid("ret"), createdAt: now.toISOString(), lines: chosen, value, refund, pointStatus: "no_points", points: 0 };
-  const updated: Invoice = {
-    ...inv,
-    lines: inv.lines.map((l) => {
-      const r = chosen.find((c) => c.productId === l.productId);
-      return r ? { ...l, returnedQty: l.returnedQty + r.qty } : l;
-    }),
-    returns: [...inv.returns, ret],
-  };
+  const updated: Invoice = { ...inv, lines, returns: [...inv.returns, ret] };
   let next: LoyaltyState = { ...state, invoices: state.invoices.map((i) => (i.id === inv.id ? updated : i)) };
-  const partial = value < inv.subtotal;
   next = log(
     next,
-    chosen.some((l) => l.condition === "defective") ? "UC-07 AF-02" : "UC-07 B3",
-    `POS chấp nhận trả${partial ? " một phần" : ""} hoá đơn #${inv.id} — hàng trả ${value.toLocaleString("vi-VN")}đ, hoàn ${refund.toLocaleString("vi-VN")}đ theo hình thức thanh toán ban đầu`,
+    "Trả hàng",
+    `POS chấp nhận trả${value < inv.subtotal ? " một phần" : ""} hoá đơn #${inv.id} — hàng trả ${vnd(value)}, hoàn ${vnd(refund)} theo hình thức thanh toán ban đầu`,
     "info",
     now,
   );
   return { ok: true, state: next, invoice: updated, ret };
 }
 
-/**
- * BR-11 / AF-01 / AF-03 — points to take back = points actually earned on the invoice × returned value ÷ invoice total,
- * rounded down. Computed on the cumulative returned value so that several partial returns never take back
- * more than was earned, and a full return takes back exactly everything.
- */
-export function returnPointsFor(earnedPoints: number, earnedOnAmount: number, cumulativeReturnedValue: number, alreadyDeducted: number): number {
-  if (earnedOnAmount <= 0) return 0;
-  const target = Math.floor((earnedPoints * Math.min(cumulativeReturnedValue, earnedOnAmount)) / earnedOnAmount);
-  return Math.max(0, target - alreadyDeducted);
-}
-
 export interface ReturnOutcome {
   points: number;
   customer?: Customer;
-  /** AF-05 — earned12m dropped below the current tier's minimum, tier kept until review (BR-13) */
-  belowTier: boolean;
-  /** EF-03 — no matching earn transaction */
+  /** BR-42 — a rank reached this cycle was taken back immediately */
+  tierRevokedTo?: TierId;
+  /** No matching earn transaction (walk-in guest) */
   noEarn: boolean;
+  /** The sale itself is still waiting in the queue — the deduction waits behind it */
+  held: boolean;
+  /** BR-45 — a risk flag was raised for Admin review */
+  flagged: boolean;
 }
 
-/** UC-07 steps 4–7 — Loyalty deducts the points and notifies the customer. */
+/** Loyalty takes back points (oldest bucket first), reduces rank progress and re-checks the rank. */
 export function applyReturnPoints(
   state: LoyaltyState,
   input: { invoiceId: string; returnId: string; delayed?: boolean },
   now = new Date(),
 ): { state: LoyaltyState; outcome: ReturnOutcome } {
+  const none: ReturnOutcome = { points: 0, noEarn: true, held: false, flagged: false };
   const inv = state.invoices.find((i) => i.id === input.invoiceId);
   const ret = inv?.returns.find((r) => r.id === input.returnId);
-  if (!inv || !ret) return { state, outcome: { points: 0, belowTier: false, noEarn: true } };
-  const setRet = (s: LoyaltyState, patch: Partial<InvoiceReturn>): LoyaltyState => ({
+  if (!inv || !ret) return { state, outcome: none };
+  if (ret.pointStatus === "deducted") return { state, outcome: { ...none, noEarn: false } }; // BR-32 — already processed
+
+  // The sale is still queued: don't conclude "no earn", wait for it
+  if (state.queue.some((q) => q.kind !== "return" && q.invoiceId === inv.id)) {
+    const already = state.queue.some((q) => q.kind === "return" && q.returnId === ret.id);
+    return { state: already ? state : queueReturn(state, { invoiceId: inv.id, returnId: ret.id }, now, true), outcome: { ...none, noEarn: false, held: true } };
+  }
+
+  const setInv = (s: LoyaltyState, patch: Partial<Invoice>, retPatch: Partial<InvoiceReturn>): LoyaltyState => ({
     ...s,
-    invoices: s.invoices.map((i) => (i.id === inv.id ? { ...i, returns: i.returns.map((r) => (r.id === ret.id ? { ...r, ...patch } : r)) } : i)),
+    invoices: s.invoices.map((i) => (i.id === inv.id ? { ...i, ...patch, returns: i.returns.map((r) => (r.id === ret.id ? { ...r, ...retPatch } : r)) } : i)),
   });
 
   const earnTx = inv.customerId ? state.transactions.find((t) => t.type === "earn" && t.invoiceId === inv.id && t.customerId === inv.customerId) : undefined;
   const customer = earnTx ? state.customers.find((c) => c.id === earnTx.customerId) : undefined;
   if (!earnTx || !customer) {
-    // EF-03 — the original sale had no member code: nothing to deduct, log for reconciliation
-    const next = log(setRet(state, { pointStatus: "no_points", points: 0 }), "UC-07 EF-03", `Hoá đơn #${inv.id} không có giao dịch tích điểm — không trừ điểm, ghi log đối soát`, "warn", now);
-    return { state: next, outcome: { points: 0, belowTier: false, noEarn: true } };
+    const next = log(setInv(state, {}, { pointStatus: "no_points", points: 0 }), "Trả hàng", `Hoá đơn #${inv.id} không có giao dịch tích điểm — không trừ điểm, ghi log đối soát`, "warn", now);
+    return { state: next, outcome: none };
   }
 
-  const cumulative = inv.returns.filter((r) => r.pointStatus !== "queued" || r.id === ret.id).reduce((s, r) => s + r.value, 0);
-  const already = -state.transactions.filter((t) => t.type === "reversal" && t.invoiceId === inv.id && t.customerId === customer.id).reduce((s, t) => s + t.points, 0);
-  const points = returnPointsFor(earnTx.points, earnTx.amount ?? inv.subtotal, cumulative, already);
+  const { tierRules, minOrderValue } = state.settings;
+  const rate = earnTx.rate ?? state.settings.earnRate;
+  const cumulativeRefund = inv.returns.filter((r) => r.pointStatus === "deducted" || r.id === ret.id).reduce((s, r) => s + r.refund, 0);
+  const alreadyDeducted = -state.transactions.filter((t) => t.type === "reversal" && t.invoiceId === inv.id && t.customerId === customer.id).reduce((s, t) => s + t.points, 0);
+  const points = returnPointsFor(earnTx.points, inv.paid, cumulativeRefund, rate, alreadyDeducted);
+  const remainingPaid = inv.paid - cumulativeRefund;
 
-  const earned12m = Math.max(0, customer.earned12m - points);
-  // BR-13 — tier is NOT lowered here; AF-04 / BR-12 — balance may go negative
-  const updated: Customer = { ...customer, balance: customer.balance - points, earned12m };
-  const minForTier = tiersFor(state.settings.tierThresholds).find((t) => t.id === customer.tier)?.minPoints ?? 0;
-  const belowTier = earned12m < minForTier;
-  const partial = ret.value < inv.subtotal;
+  // BR-43 — spend drops by the refund; the order is un-counted at most once per invoice
+  const dropOrder = !!earnTx.countedOrder && !inv.orderDecremented && remainingPaid < minOrderValue;
+
+  let next = debit(state, customer.id, points, now, true); // FIFO; a shortfall becomes a negative balance
+  const debited = next.customers.find((c) => c.id === customer.id)!;
+  const progressed: Customer = { ...debited, cycleSpend: debited.cycleSpend - ret.refund, cycleOrders: debited.cycleOrders - (dropOrder ? 1 : 0) };
+  const newTier = currentTier(progressed, tierRules);
+  const revoked = tierRank(newTier) < tierRank(customer.tier);
+  const updated: Customer = { ...progressed, tier: newTier };
+  const partial = remainingPaid > 0;
 
   const tx: PointTransaction = {
     id: uid("tx"),
@@ -583,41 +853,72 @@ export function applyReturnPoints(
     points: -points,
     title: `Trả hàng${partial ? " một phần" : ""} - Hoá đơn #${inv.id}`,
     invoiceId: inv.id,
-    amount: ret.value,
-    ...(earnTx.rate ? { rate: earnTx.rate } : {}),
+    amount: ret.refund,
+    rate,
     ...(input.delayed ? { delayed: true } : {}),
     createdAt: now.toISOString(),
   };
-  let next: LoyaltyState = {
-    ...setRet(state, { pointStatus: "deducted", points }),
-    customers: state.customers.map((c) => (c.id === customer.id ? updated : c)),
-    transactions: [tx, ...state.transactions],
+  next = {
+    ...setInv(next, dropOrder ? { orderDecremented: true } : {}, { pointStatus: "deducted", points }),
+    customers: next.customers.map((c) => (c.id === customer.id ? updated : c)),
+    transactions: [tx, ...next.transactions],
   };
   next = notify(next, {
     customerId: customer.id,
     kind: "reversal",
     title: "Điểm đã được trừ do trả hàng",
-    body: `−${points} điểm vì bạn đã trả ${partial ? "một phần " : ""}hoá đơn #${inv.id}. Số dư hiện tại: ${updated.balance.toLocaleString("vi-VN")} điểm.${
+    body: `−${pts(points)} điểm vì bạn đã trả ${partial ? "một phần " : ""}hoá đơn #${inv.id}. Số dư hiện tại: ${pts(updated.balance)} điểm.${
       updated.balance < 0 ? " Số dư đang âm — chưa đổi được voucher; điểm tích lần sau sẽ bù phần âm trước." : ""
     }`,
     createdAt: now.toISOString(),
   });
   next = log(
     next,
-    input.delayed ? "UC-07 EF-02" : partial ? "UC-07 AF-01" : "UC-07 B5-7",
-    `${customer.memberCode}: trả ${ret.value.toLocaleString("vi-VN")}đ / ${(earnTx.amount ?? inv.subtotal).toLocaleString("vi-VN")}đ của hoá đơn (đã tích ${earnTx.points} điểm) → −${points} điểm${
-      updated.balance < 0 ? `, số dư âm ${updated.balance.toLocaleString("vi-VN")}` : ""
-    }`,
+    "Trả hàng",
+    `${customer.memberCode}: hoàn ${vnd(ret.refund)} của hoá đơn #${inv.id} — còn lại ${vnd(remainingPaid)} = ${pts(calcEarnedPoints(remainingPaid, rate))} điểm → −${pts(points)} điểm; chi tiêu kỳ −${vnd(ret.refund)}${
+      dropOrder ? ", −1 đơn hợp lệ" : ""
+    }${updated.balance < 0 ? `, số dư âm ${pts(updated.balance)}` : ""}`,
     "success",
     now,
   );
-  if (updated.balance < 0 && customer.balance >= 0) next = log(next, "UC-07 AF-04", `${customer.memberCode} số dư âm (BR-12) — chặn đổi voucher, lần tích sau bù phần âm trước`, "warn", now);
-  if (belowTier) next = log(next, "UC-07 AF-05", `${customer.memberCode} điểm 12 tháng còn ${earned12m.toLocaleString("vi-VN")}, dưới ngưỡng ${tierLabel(customer.tier)} — giữ hạng đến kỳ xét hạng (BR-13)`, "info", now);
-  return { state: next, outcome: { points, customer: updated, belowTier, noEarn: false } };
+
+  let flagged = false;
+  if (revoked) {
+    next = notify(next, {
+      customerId: customer.id,
+      kind: "tier",
+      title: `Hạng thành viên của bạn: ${tierLabel(newTier)}`,
+      body: `Sau khi trả hàng, tiến trình kỳ này không còn đủ điều kiện hạng ${tierLabel(customer.tier)}.`,
+      createdAt: now.toISOString(),
+    });
+    next = log(next, "Thu hồi hạng", `${customer.memberCode}: ${tierLabel(customer.tier)} → ${tierLabel(newTier)} do trả hàng (hạng bảo lưu ${tierLabel(customer.retainedTier)} giữ nguyên)`, "warn", now);
+
+    // BR-45 — used an offer that needed the lost rank during this cycle?
+    const cycleStart = cycleOf(now).start.getTime();
+    const evidence = next.customerOffers.filter(
+      (o) => o.customerId === customer.id && o.status === "used" && o.usedAt && new Date(o.usedAt).getTime() >= cycleStart && !o.tiers.includes(newTier) && tierRank(lowestTier(o.tiers)) > tierRank(newTier),
+    );
+    if (evidence.length > 0) {
+      const flag: RiskFlag = {
+        id: uid("risk"),
+        customerId: customer.id,
+        invoiceId: inv.id,
+        returnId: ret.id,
+        offers: evidence.map((o) => ({ name: o.name, code: o.code, requiredTier: lowestTier(o.tiers), usedAt: o.usedAt! })),
+        lostTier: customer.tier,
+        newTier,
+        at: now.toISOString(),
+        status: "open",
+      };
+      next = { ...next, riskFlags: [flag, ...next.riskFlags] };
+      next = log(next, "Rủi ro", `${customer.memberCode} đã dùng ưu đãi hạng ${tierLabel(flag.offers[0]!.requiredTier)} rồi trả hàng mất hạng — gắn cờ chờ Admin xem xét (không khoá tài khoản)`, "warn", now);
+      flagged = true;
+    }
+  }
+  return { state: next, outcome: { points, customer: updated, ...(revoked ? { tierRevokedTo: newTier } : {}), noEarn: false, held: false, flagged } };
 }
 
-/** UC-07 EF-02 — refund already done at POS; the deduction waits in the sync queue. */
-export function queueReturn(state: LoyaltyState, input: { invoiceId: string; returnId: string }, now = new Date()): LoyaltyState {
+export function queueReturn(state: LoyaltyState, input: { invoiceId: string; returnId: string }, now = new Date(), waitingForSale = false): LoyaltyState {
   const inv = state.invoices.find((i) => i.id === input.invoiceId);
   if (!inv) return state;
   const next: LoyaltyState = {
@@ -625,17 +926,31 @@ export function queueReturn(state: LoyaltyState, input: { invoiceId: string; ret
     invoices: state.invoices.map((i) => (i.id === inv.id ? { ...i, returns: i.returns.map((r) => (r.id === input.returnId ? { ...r, pointStatus: "queued" as const } : r)) } : i)),
     queue: [...state.queue, { kind: "return", id: uid("q"), customerId: inv.customerId ?? "", invoiceId: inv.id, returnId: input.returnId, createdAt: now.toISOString() }],
   };
-  return log(next, "UC-07 EF-02", `Loyalty không phản hồi — POS vẫn hoàn tiền; yêu cầu trừ điểm hoá đơn #${inv.id} vào hàng đợi đồng bộ`, "warn", now);
+  return log(
+    next,
+    "Hàng đợi",
+    waitingForSale
+      ? `Hoá đơn #${inv.id} còn chờ tích điểm — giữ yêu cầu trừ điểm để xử lý ngay sau đó`
+      : `Loyalty không phản hồi — POS vẫn hoàn tiền; yêu cầu trừ điểm hoá đơn #${inv.id} vào hàng đợi đồng bộ`,
+    "warn",
+    now,
+  );
 }
 
 // ---------------------------------------------------------------------------
-// UC-02 — Claim offers (redeem voucher with points / save coupon)
+// UC-02 — Claim offers (exchange a voucher with points / save a coupon)
 // ---------------------------------------------------------------------------
 
-/** Window during which the offer is shown to this customer; null = not shown now. */
+export function lowestTier(tiers: TierId[]): TierId {
+  return TIER_IDS.find((t) => tiers.includes(t)) ?? "member";
+}
+
+/** An offer limited to some ranks only */
+export const isPrivileged = (o: { tiers: TierId[] }) => o.tiers.length < TIER_IDS.length;
+
 export function offerWindow(offer: Offer, customer: Customer, now: Date): { start: Date; end: Date } | null {
   if (offer.kind === "coupon" && offer.occasion === "birthday") {
-    if (!isBirthdayMonth(customer, now)) return null; // BR-20
+    if (!isBirthdayMonth(customer, now)) return null;
     return { start: startOfMonthVN(now), end: endOfMonthVN(now) };
   }
   if (!offer.startAt || !offer.endAt) return null;
@@ -647,15 +962,23 @@ export function offerWindow(offer: Offer, customer: Customer, now: Date): { star
 
 export type OfferAvailability =
   | "available"
-  | "hidden" // stopped, outside window, or out-of-tier coupon
-  | "out_of_tier" // voucher shown locked (FR-18)
-  | "sold_out" // FR-19
-  | "saved" // coupon already saved (BR-21)
-  | "insufficient" // BR-04
-  | "negative_balance"; // BR-12
+  | "hidden"
+  | "out_of_tier"
+  | "sold_out"
+  | "saved"
+  | "insufficient"
+  | "negative_balance"
+  | "blocked"; // BR-45 — restricted by Admin after a risk review
 
 export function hasClaimed(state: LoyaltyState, customerId: string, offerId: string) {
   return state.customerOffers.some((o) => o.customerId === customerId && o.offerId === offerId);
+}
+
+function isRestricted(customer: Customer, offer: { kind: Offer["kind"]; tiers: TierId[] }, now: Date): boolean {
+  const r = customer.restrictions;
+  if (!r) return false;
+  if (r.blockRedeem && offer.kind === "voucher") return true;
+  return r.blockPrivilegedCycleId === cycleOf(now).id && isPrivileged(offer);
 }
 
 export function offerAvailability(state: LoyaltyState, customer: Customer, offer: Offer, now = new Date()): OfferAvailability {
@@ -665,13 +988,16 @@ export function offerAvailability(state: LoyaltyState, customer: Customer, offer
   if (offer.kind === "coupon") {
     if (!inTier) return "hidden";
     if (hasClaimed(state, customer.id, offer.id)) return "saved";
+    if (isRestricted(customer, offer, now)) return "blocked";
     if (offer.stock !== null && offer.stock <= 0) return "sold_out";
     return "available";
   }
   if (!inTier) return "out_of_tier";
+  if (isRestricted(customer, offer, now)) return "blocked";
   if (offer.stock !== null && offer.stock <= 0) return "sold_out";
-  if (customer.balance < 0) return "negative_balance";
-  if (customer.balance < (offer.cost ?? 0)) return "insufficient";
+  const balance = spendableBalance(state, customer.id, now);
+  if (balance < 0) return "negative_balance";
+  if (balance < (offer.cost ?? 0)) return "insufficient";
   return "available";
 }
 
@@ -681,7 +1007,6 @@ export function isVipOnly(offer: Offer) {
   return offer.tiers.length === 1 && offer.tiers[0] === "vip";
 }
 
-/** FR-07 — offers listed in "Ưu đãi" for this customer with the chosen filter. */
 export function listOffers(state: LoyaltyState, customer: Customer, filter: OfferFilter, now = new Date()) {
   return state.offers
     .filter((o) => (filter === "all" ? true : filter === "gift" ? o.kind === "voucher" : filter === "discount" ? o.kind === "coupon" : isVipOnly(o)))
@@ -689,14 +1014,7 @@ export function listOffers(state: LoyaltyState, customer: Customer, filter: Offe
     .filter((x) => x.availability !== "hidden");
 }
 
-export type ClaimError =
-  | "sold_out" // EF-01
-  | "unavailable" // EF-02
-  | "insufficient" // AF-01 / EF-03
-  | "negative_balance"
-  | "out_of_tier"
-  | "already_saved"
-  | "system_error"; // EF-04
+export type ClaimError = "sold_out" | "unavailable" | "insufficient" | "negative_balance" | "out_of_tier" | "already_saved" | "blocked" | "system_error";
 
 export type ClaimResult = { ok: true; state: LoyaltyState; claimed: CustomerOffer } | { ok: false; state: LoyaltyState; reason: ClaimError };
 
@@ -704,48 +1022,37 @@ export function claimOffer(state: LoyaltyState, customerId: string, offerId: str
   const customer = state.customers.find((c) => c.id === customerId);
   const offer0 = state.offers.find((o) => o.id === offerId);
   if (!customer) throw new Error("Customer not found");
-  const ref = offer0?.kind === "coupon" ? "UC-02 AF-03" : "UC-02";
 
-  // Demo simulations that change the world right before confirmation
   let working = state;
   if (offer0 && state.settings.simulateOutOfStock) {
-    working = {
-      ...working,
-      offers: working.offers.map((o) => (o.id === offerId ? { ...o, stock: 0 } : o)),
-      settings: { ...working.settings, simulateOutOfStock: false },
-    };
+    working = { ...working, offers: working.offers.map((o) => (o.id === offerId ? { ...o, stock: 0 } : o)), settings: { ...working.settings, simulateOutOfStock: false } };
   }
   if (offer0 && working.settings.simulateOfferStopped) {
-    working = {
-      ...working,
-      offers: working.offers.map((o) => (o.id === offerId ? { ...o, status: "stopped" as const } : o)),
-      settings: { ...working.settings, simulateOfferStopped: false },
-    };
+    working = { ...working, offers: working.offers.map((o) => (o.id === offerId ? { ...o, status: "stopped" as const } : o)), settings: { ...working.settings, simulateOfferStopped: false } };
   }
 
   const offer = working.offers.find((o) => o.id === offerId);
-  if (!offer) {
-    return { ok: false, state: log(working, `${ref} EF-02`, "Ưu đãi đã bị xoá — không còn khả dụng", "warn", now), reason: "unavailable" };
-  }
+  if (!offer) return { ok: false, state: log(working, "Ưu đãi", "Ưu đãi đã bị xoá — không còn khả dụng", "warn", now), reason: "unavailable" };
 
   const a = offerAvailability(working, customer, offer, now);
   if (a !== "available") {
-    const map: Record<Exclude<OfferAvailability, "available">, [ClaimError, string, string]> = {
-      hidden: ["unavailable", "EF-02", `"${offer.name}" đã hết hạn hoặc bị dừng — không còn khả dụng`],
-      sold_out: ["sold_out", "EF-01", `"${offer.name}" hết lượt — không trừ điểm`],
-      saved: ["already_saved", "BR-21", `Khách đã lưu "${offer.name}" trước đó`],
-      insufficient: ["insufficient", "EF-03", `Số dư ${customer.balance} < ${offer.cost} điểm — từ chối đổi`],
-      negative_balance: ["negative_balance", "BR-12", `Số dư âm (${customer.balance}) — không được đổi voucher`],
-      out_of_tier: ["out_of_tier", "AF-02", `${tierLabel(customer.tier)} ngoài hạng áp dụng của "${offer.name}"`],
+    const balance = spendableBalance(working, customer.id, now);
+    const map: Record<Exclude<OfferAvailability, "available">, [ClaimError, string]> = {
+      hidden: ["unavailable", `"${offer.name}" đã hết hạn hoặc bị dừng — không còn khả dụng`],
+      sold_out: ["sold_out", `"${offer.name}" hết lượt — không trừ điểm`],
+      saved: ["already_saved", `Khách đã lưu "${offer.name}" trước đó`],
+      insufficient: ["insufficient", `Điểm khả dụng ${pts(balance)} < ${pts(offer.cost ?? 0)} điểm — từ chối đổi`],
+      negative_balance: ["negative_balance", `Số dư âm (${pts(balance)}) — không được đổi voucher`],
+      out_of_tier: ["out_of_tier", `${tierLabel(customer.tier)} ngoài hạng áp dụng của "${offer.name}"`],
+      blocked: ["blocked", `${customer.memberCode} đang bị hạn chế nhận "${offer.name}" theo quyết định của Admin`],
     };
-    const [reason, sub, msg] = map[a];
-    return { ok: false, state: log(working, `UC-02 ${sub}`, msg, "warn", now), reason };
+    const [reason, msg] = map[a];
+    return { ok: false, state: log(working, "Ưu đãi", msg, "warn", now), reason };
   }
 
-  // EF-04 — system error: no points, no stock change
   if (working.settings.simulateSystemError) {
     let next: LoyaltyState = { ...working, settings: { ...working.settings, simulateSystemError: false } };
-    next = log(next, "UC-02 EF-04", "Lỗi hệ thống — không trừ điểm, không trừ số lượng", "error", now);
+    next = log(next, "Ưu đãi", "Lỗi hệ thống — không trừ điểm, không trừ số lượng", "error", now);
     return { ok: false, state: next, reason: "system_error" };
   }
 
@@ -762,334 +1069,612 @@ export function claimOffer(state: LoyaltyState, customerId: string, offerId: str
     code,
     cost,
     ...(offer.giftProduct ? { giftProduct: offer.giftProduct } : {}),
-    ...(offer.discount ? { discount: offer.discount } : {}),
+    ...(offer.discount ? { discount: { ...offer.discount } } : {}),
+    ...(offer.minOrder ? { minOrder: offer.minOrder } : {}),
+    tiers: [...offer.tiers], // BR-29 — ranks and conditions are frozen with the claim
     claimedAt: now.toISOString(),
-    expiresAt: window.end.toISOString(), // BR-05
+    expiresAt: window.end.toISOString(),
     status: "unused",
   };
 
   let next: LoyaltyState = {
     ...working,
-    offers: working.offers.map((o) => (o.id === offerId && o.stock !== null ? { ...o, stock: o.stock - 1 } : o)), // BR-23
+    offers: working.offers.map((o) => (o.id === offerId && o.stock !== null ? { ...o, stock: o.stock - 1 } : o)),
     customerOffers: [claimed, ...working.customerOffers],
   };
 
   if (offer.kind === "voucher") {
-    const tx: PointTransaction = {
-      id: uid("tx"),
-      customerId,
-      type: "redeem",
-      points: -cost,
-      title: `Đổi voucher - ${offer.name}`,
-      createdAt: now.toISOString(),
-    };
-    next = {
-      ...next,
-      customers: next.customers.map((c) => (c.id === customerId ? { ...c, balance: c.balance - cost } : c)),
-      transactions: [tx, ...next.transactions],
-    };
-    next = notify(next, {
-      customerId,
-      kind: "redeem",
-      title: "Đổi voucher thành công",
-      body: `${offer.name} (−${cost.toLocaleString("vi-VN")} điểm) đã vào Ưu đãi của tôi.`,
-      createdAt: now.toISOString(),
-    });
-    next = log(next, "UC-02 B7-8", `${customer.memberCode} đổi "${offer.name}" −${cost} điểm → ${code}`, "success", now);
+    next = debit(next, customerId, cost, now, false); // oldest bucket first
+    const tx: PointTransaction = { id: uid("tx"), customerId, type: "redeem", points: -cost, title: `Đổi voucher - ${offer.name}`, createdAt: now.toISOString() };
+    next = { ...next, transactions: [tx, ...next.transactions] };
+    next = notify(next, { customerId, kind: "redeem", title: "Đổi voucher thành công", body: `${offer.name} (−${pts(cost)} điểm) đã vào Ưu đãi của tôi.`, createdAt: now.toISOString() });
+    next = log(next, "Ưu đãi", `${customer.memberCode} đổi "${offer.name}" −${pts(cost)} điểm (trừ rổ cũ nhất trước) → ${code}`, "success", now);
   } else {
-    next = notify(next, {
-      customerId,
-      kind: "save",
-      title: "Đã lưu coupon",
-      body: `${offer.name} đã vào Ưu đãi của tôi. Đưa mã QR cho nhân viên khi thanh toán.`,
-      createdAt: now.toISOString(),
-    });
-    next = log(next, "UC-02 AF-03", `${customer.memberCode} lưu coupon "${offer.name}" (miễn phí) → ${code}`, "success", now);
+    next = notify(next, { customerId, kind: "save", title: "Đã lưu coupon", body: `${offer.name} đã vào Ưu đãi của tôi. Đưa mã QR cho nhân viên khi thanh toán.`, createdAt: now.toISOString() });
+    next = log(next, "Ưu đãi", `${customer.memberCode} lưu coupon "${offer.name}" (miễn phí) → ${code}`, "success", now);
   }
 
   return { ok: true, state: next, claimed };
 }
 
 export function formatDiscount(d: CouponDiscount) {
-  return d.type === "percent" ? `Giảm ${d.value}%` : `Giảm ${d.value.toLocaleString("vi-VN")}đ`;
+  if (d.type === "amount") return `Giảm ${vnd(d.value)}`;
+  return `Giảm ${d.value}%${d.maxDiscount ? ` (tối đa ${vnd(d.maxDiscount)})` : ""}`;
 }
 
 // ---------------------------------------------------------------------------
-// UC-10 — Use voucher/coupon at the counter (FR-21, FR-22)
+// UC-10 — Use voucher/coupon at the counter
 // ---------------------------------------------------------------------------
 
-/** FR-21 — QR is only shown for offers that are unused and not expired (BR-05). */
 export function isOfferUsable(o: CustomerOffer, now = new Date()): boolean {
   return o.status === "unused" && now.getTime() <= new Date(o.expiresAt).getTime();
 }
 
-/** Discount a coupon gives on a subtotal, using the content saved at claim time (BR-29). Never more than the subtotal. */
-export function couponDiscountAmount(d: CouponDiscount, subtotal: number): number {
-  const raw = d.type === "percent" ? Math.floor((subtotal * d.value) / 100) : d.value;
+export type MyOfferState = "unused" | "needs_tier" | "used" | "expired";
+
+/** BR-35 / BR-44 — where a saved offer sits in "Ưu đãi của tôi". A hold for an unpaid invoice still counts as unused. */
+export function myOfferState(o: CustomerOffer, customer: Pick<Customer, "tier">, now = new Date()): MyOfferState {
+  if (o.status === "used") return "used";
+  if (now.getTime() > new Date(o.expiresAt).getTime()) return "expired";
+  return o.tiers.includes(customer.tier) ? "unused" : "needs_tier";
+}
+
+/** Discount from the snapshot saved at claim time: percent is capped, and nothing below the minimum invoice value. */
+export function couponDiscountAmount(d: CouponDiscount, subtotal: number, minOrder = 0): number {
+  if (subtotal < minOrder) return 0;
+  let raw = d.type === "percent" ? Math.floor((subtotal * d.value) / 100) : d.value;
+  if (d.type === "percent" && d.maxDiscount) raw = Math.min(raw, d.maxDiscount);
   return Math.max(0, Math.min(subtotal, raw));
 }
 
+const holdActive = (o: CustomerOffer, now: Date) => !!o.hold && now.getTime() - new Date(o.hold.at).getTime() <= HOLD_MINUTES * 60_000;
+
 export type UseOfferError =
-  | "offline" // EF-03 — Loyalty unreachable, nothing marked used
+  | "offline"
   | "not_found"
   | "no_customer"
   | "wrong_customer"
-  | "used" // EF-01 / BR-24
-  | "expired" // EF-01 / BR-05
-  | "second_coupon" // EF-02 / BR-22
-  | "mixed_offer"; // PO decision — coupon and voucher cannot share an invoice
+  | "used"
+  | "expired"
+  | "out_of_tier" // BR-44 — rank is checked again when the offer is used
+  | "held_other" // BR-24 — already held for another unpaid invoice
+  | "below_min"
+  | "second_coupon"
+  | "mixed_offer";
 
 export type UseOfferResult =
   | { ok: true; state: LoyaltyState; offer: CustomerOffer }
   | { ok: false; state: LoyaltyState; reason: UseOfferError; offer?: CustomerOffer };
 
 /**
- * Steps 4–8: POS sends the scanned code to Loyalty, Loyalty validates it (unused, not expired),
- * POS applies it and Loyalty marks it "Đã dùng". `appliedIds` = offers already applied to this invoice.
+ * POS scans an offer for an open invoice. The offer is only HELD for that invoice (the app still shows
+ * "Chưa dùng"); it becomes "Đã dùng" when the invoice is paid (`finalizeInvoiceOffers`).
  */
 export function redeemOfferAtPos(
   state: LoyaltyState,
-  input: { code: string; invoiceId: string; customerId: string | null; appliedIds: string[] },
+  input: { code: string; invoiceId: string; customerId: string | null; appliedIds: string[]; subtotal?: number },
   now = new Date(),
 ): UseOfferResult {
   const code = input.code.trim().toUpperCase();
-  if (state.settings.loyaltyOffline) {
-    return { ok: false, state: log(state, "UC-10 EF-03", `Quét mã ${code}: Loyalty không phản hồi — ưu đãi chưa bị đánh dấu Đã dùng`, "error", now), reason: "offline" };
-  }
+  const refuse = (reason: UseOfferError, msg: string, offer?: CustomerOffer, level: SystemLogEntry["level"] = "warn"): UseOfferResult => ({
+    ok: false,
+    state: log(state, "Quét ưu đãi", msg, level, now),
+    reason,
+    ...(offer ? { offer } : {}),
+  });
+  if (state.settings.loyaltyOffline) return refuse("offline", `Quét mã ${code}: Loyalty không phản hồi — ưu đãi không bị giữ`, undefined, "error");
   const offer = state.customerOffers.find((o) => o.code.toUpperCase() === code);
-  if (!offer) {
-    return { ok: false, state: log(state, "UC-10 EF-01", `Mã ${code} không tồn tại — từ chối`, "warn", now), reason: "not_found" };
+  if (!offer) return refuse("not_found", `Mã ${code} không tồn tại — từ chối`);
+  const customer = state.customers.find((c) => c.id === input.customerId);
+  if (!customer) return { ok: false, state, reason: "no_customer" };
+  if (offer.customerId !== customer.id) return refuse("wrong_customer", `Hoá đơn #${input.invoiceId}: ưu đãi không thuộc khách hàng đã chọn — từ chối`);
+  if (offer.status === "used") return refuse("used", `Mã ${code} đã dùng${offer.usedInvoiceId ? ` (hoá đơn #${offer.usedInvoiceId})` : ""} — từ chối`, offer);
+  if (now.getTime() > new Date(offer.expiresAt).getTime()) return refuse("expired", `Mã ${code} đã hết hạn — từ chối`, offer);
+  if (!offer.tiers.includes(customer.tier)) {
+    return refuse("out_of_tier", `Mã ${code} cần hạng ${tierLabel(lowestTier(offer.tiers))}, khách đang hạng ${tierLabel(customer.tier)} — từ chối, ưu đãi vẫn Chưa dùng`, offer);
   }
-  if (!input.customerId || !state.customers.some((c) => c.id === input.customerId)) {
-    return { ok: false, state, reason: "no_customer" };
-  }
-  if (offer.customerId !== input.customerId) {
-    return { ok: false, state: log(state, "POS", `Hoá đơn #${input.invoiceId}: ưu đãi không thuộc khách hàng đã chọn — từ chối`, "warn", now), reason: "wrong_customer" };
-  }
-  if (offer.status === "used") {
-    return { ok: false, state: log(state, "UC-10 EF-01", `Mã ${code} đã dùng (hoá đơn #${offer.usedInvoiceId ?? "?"}) — từ chối (BR-24)`, "warn", now), reason: "used", offer };
-  }
-  if (now.getTime() > new Date(offer.expiresAt).getTime()) {
-    return { ok: false, state: log(state, "UC-10 EF-01", `Mã ${code} đã hết hạn — từ chối (BR-05)`, "warn", now), reason: "expired", offer };
+  if (holdActive(offer, now)) {
+    if (offer.hold!.invoiceId === input.invoiceId) return { ok: true, state, offer }; // same invoice scanned twice
+    return refuse("held_other", `Mã ${code} đang được giữ cho hoá đơn #${offer.hold!.invoiceId} — từ chối trên hoá đơn #${input.invoiceId}`, offer);
   }
   const otherKind = state.customerOffers.find((o) => input.appliedIds.includes(o.id) && o.kind !== offer.kind);
-  if (otherKind) {
-    return { ok: false, state: log(state, "UC-10 PO", `Hoá đơn #${input.invoiceId} đã có ${otherKind.kind === "coupon" ? "coupon" : "voucher"} — không dùng chung coupon và voucher, từ chối ${code}`, "warn", now), reason: "mixed_offer", offer };
-  }
+  if (otherKind) return refuse("mixed_offer", `Hoá đơn #${input.invoiceId} đã có ${otherKind.kind} — không dùng chung coupon và voucher, từ chối ${code}`, offer);
   if (offer.kind === "coupon") {
-    const hasCoupon = state.customerOffers.some((o) => input.appliedIds.includes(o.id) && o.kind === "coupon");
-    if (hasCoupon) {
-      return { ok: false, state: log(state, "UC-10 EF-02", `Hoá đơn #${input.invoiceId} đã có 1 coupon — từ chối coupon ${code} (BR-22)`, "warn", now), reason: "second_coupon", offer };
+    if (state.customerOffers.some((o) => input.appliedIds.includes(o.id) && o.kind === "coupon")) {
+      return refuse("second_coupon", `Hoá đơn #${input.invoiceId} đã có 1 coupon — từ chối coupon ${code}`, offer);
+    }
+    if (offer.minOrder && (input.subtotal ?? 0) < offer.minOrder) {
+      return refuse("below_min", `Coupon ${code} cần hoá đơn từ ${vnd(offer.minOrder)} — hoá đơn #${input.invoiceId} chưa đủ`, offer);
     }
   }
 
-  const used: CustomerOffer = { ...offer, status: "used", usedAt: now.toISOString(), usedInvoiceId: input.invoiceId };
-  let next: LoyaltyState = { ...state, customerOffers: state.customerOffers.map((o) => (o.id === offer.id ? used : o)) };
-  next = log(
-    next,
-    offer.kind === "voucher" ? "UC-10 AF-01" : "UC-10 B6-8",
-    offer.kind === "voucher"
-      ? `Hoá đơn #${input.invoiceId}: voucher "${offer.name}" hợp lệ — trao quà ${offer.giftProduct ?? ""}, chuyển Đã dùng`
-      : `Hoá đơn #${input.invoiceId}: coupon "${offer.name}" (${offer.discount ? formatDiscount(offer.discount) : ""}) hợp lệ — áp dụng, chuyển Đã dùng`,
-    "success",
-    now,
-  );
-  return { ok: true, state: next, offer: used };
-}
-
-/** Restore an offer scanned onto an unpaid invoice so the cashier can correct a mistake. */
-export function unapplyOfferAtPos(
-  state: LoyaltyState,
-  input: { offerId: string; invoiceId: string },
-  now = new Date(),
-): LoyaltyState {
-  const offer = state.customerOffers.find((o) => o.id === input.offerId);
-  if (!offer || offer.status !== "used" || offer.usedInvoiceId !== input.invoiceId) return state;
-
-  const restored: CustomerOffer = { ...offer, status: "unused" };
-  delete restored.usedAt;
-  delete restored.usedInvoiceId;
-
-  const next = {
-    ...state,
-    customerOffers: state.customerOffers.map((o) => (o.id === restored.id ? restored : o)),
+  const held: CustomerOffer = { ...offer, hold: { invoiceId: input.invoiceId, at: now.toISOString() } };
+  const next: LoyaltyState = { ...state, customerOffers: state.customerOffers.map((o) => (o.id === offer.id ? held : o)) };
+  return {
+    ok: true,
+    state: log(next, "Quét ưu đãi", `Hoá đơn #${input.invoiceId}: ${offer.kind} "${offer.name}" hợp lệ — giữ cho hoá đơn, chuyển Đã dùng khi thanh toán thành công`, "success", now),
+    offer: held,
   };
-  return log(
-    next,
-    "UC-10 AF-02",
-    `POS gỡ ${offer.kind === "voucher" ? "voucher" : "coupon"} "${offer.name}" khỏi hoá đơn #${input.invoiceId} — mã ${offer.code} trở về chưa dùng`,
-    "info",
-    now,
-  );
+}
+
+function withoutHold(o: CustomerOffer): CustomerOffer {
+  const { hold: _hold, ...rest } = o;
+  return rest;
+}
+
+/** The cashier removes a scanned offer (or cancels the invoice) before payment: the hold is released. */
+export function unapplyOfferAtPos(state: LoyaltyState, input: { offerId: string; invoiceId: string }, now = new Date()): LoyaltyState {
+  const offer = state.customerOffers.find((o) => o.id === input.offerId);
+  if (!offer || offer.status !== "unused" || offer.hold?.invoiceId !== input.invoiceId) return state;
+  const next = { ...state, customerOffers: state.customerOffers.map((o) => (o.id === offer.id ? withoutHold(o) : o)) };
+  return log(next, "Quét ưu đãi", `POS gỡ ${offer.kind} "${offer.name}" khỏi hoá đơn #${input.invoiceId} — mã ${offer.code} được giải phóng`, "info", now);
+}
+
+/** BR-24 — holds with no payment result after 15 minutes are released. */
+export function releaseExpiredHolds(state: LoyaltyState, now = new Date()): { state: LoyaltyState; released: number } {
+  const stale = state.customerOffers.filter((o) => o.status === "unused" && o.hold && !holdActive(o, now));
+  if (stale.length === 0) return { state, released: 0 };
+  let next: LoyaltyState = { ...state, customerOffers: state.customerOffers.map((o) => (stale.some((s) => s.id === o.id) ? withoutHold(o) : o)) };
+  for (const o of stale) next = log(next, "Quét ưu đãi", `Mã ${o.code} giữ cho hoá đơn #${o.hold!.invoiceId} quá ${HOLD_MINUTES} phút không có kết quả thanh toán — giải phóng`, "info", now);
+  return { state: next, released: stale.length };
+}
+
+/**
+ * Payment succeeded: the offers held for this invoice become "Đã dùng". A late payment result after the hold
+ * was released is still honoured unless the offer was used or held elsewhere — then a conflict is logged.
+ */
+export function finalizeInvoiceOffers(
+  state: LoyaltyState,
+  input: { invoiceId: string; offerIds: string[] },
+  now = new Date(),
+): { state: LoyaltyState; used: CustomerOffer[]; conflicts: CustomerOffer[] } {
+  let next = state;
+  const used: CustomerOffer[] = [];
+  const conflicts: CustomerOffer[] = [];
+  for (const id of input.offerIds) {
+    const o = next.customerOffers.find((x) => x.id === id);
+    if (!o) continue;
+    if (o.status === "used" && o.usedInvoiceId === input.invoiceId) continue; // already finalised
+    const elsewhere = o.status === "used" || (holdActive(o, now) && o.hold!.invoiceId !== input.invoiceId);
+    if (elsewhere) {
+      conflicts.push(o);
+      next = log(next, "Quét ưu đãi", `Xung đột: kết quả thanh toán hoá đơn #${input.invoiceId} đến muộn, mã ${o.code} đã được dùng/giữ ở nơi khác — cần đối soát`, "error", now);
+      continue;
+    }
+    const done: CustomerOffer = { ...withoutHold(o), status: "used", usedAt: now.toISOString(), usedInvoiceId: input.invoiceId, usedVia: "invoice" };
+    used.push(done);
+    next = { ...next, customerOffers: next.customerOffers.map((x) => (x.id === id ? done : x)) };
+    next = log(next, "Quét ưu đãi", `Hoá đơn #${input.invoiceId} thanh toán thành công — ${o.kind} "${o.name}" chuyển Đã dùng`, "success", now);
+  }
+  return { state: next, used, conflicts };
+}
+
+export type GiftError = "offline" | "not_found" | "not_voucher" | "used" | "expired" | "out_of_tier" | "held";
+export type GiftResult =
+  | { ok: true; state: LoyaltyState; offer: CustomerOffer; customer: Customer }
+  | { ok: false; state: LoyaltyState; reason: GiftError; offer?: CustomerOffer; customer?: Customer };
+
+/**
+ * "Đổi quà bằng voucher" — the customer shows a voucher QR without buying anything. The customer is taken
+ * from the QR; the gift is handed over and the voucher becomes "Đã dùng". No invoice, no points, no rank progress.
+ */
+export function redeemVoucherGift(state: LoyaltyState, input: { code: string }, now = new Date()): GiftResult {
+  const code = input.code.trim().toUpperCase();
+  const refuse = (reason: GiftError, msg: string, offer?: CustomerOffer, customer?: Customer): GiftResult => ({
+    ok: false,
+    state: log(state, "Đổi quà", msg, reason === "offline" ? "error" : "warn", now),
+    reason,
+    ...(offer ? { offer } : {}),
+    ...(customer ? { customer } : {}),
+  });
+  if (state.settings.loyaltyOffline) return refuse("offline", `Quét mã ${code}: Loyalty không phản hồi — voucher chưa bị đánh dấu Đã dùng`);
+  const offer = state.customerOffers.find((o) => o.code.toUpperCase() === code);
+  const customer = offer ? state.customers.find((c) => c.id === offer.customerId) : undefined;
+  if (!offer || !customer) return refuse("not_found", `Mã ${code} không tồn tại — từ chối`);
+  if (offer.kind !== "voucher") return refuse("not_voucher", `Mã ${code} là coupon giảm giá — chỉ dùng trên hoá đơn mua hàng`, offer, customer);
+  if (offer.status === "used") return refuse("used", `Voucher ${code} đã dùng — từ chối`, offer, customer);
+  if (now.getTime() > new Date(offer.expiresAt).getTime()) return refuse("expired", `Voucher ${code} đã hết hạn — từ chối`, offer, customer);
+  if (!offer.tiers.includes(customer.tier)) return refuse("out_of_tier", `Voucher ${code} cần hạng ${tierLabel(lowestTier(offer.tiers))} — khách đang hạng ${tierLabel(customer.tier)}`, offer, customer);
+  if (holdActive(offer, now)) return refuse("held", `Voucher ${code} đang được giữ cho hoá đơn #${offer.hold!.invoiceId} — gỡ khỏi hoá đơn trước`, offer, customer);
+
+  const done: CustomerOffer = { ...withoutHold(offer), status: "used", usedAt: now.toISOString(), usedVia: "gift" };
+  let next: LoyaltyState = { ...state, customerOffers: state.customerOffers.map((o) => (o.id === offer.id ? done : o)) };
+  next = notify(next, { customerId: customer.id, kind: "gift", title: "Đã nhận quà", body: `Bạn đã nhận ${offer.giftProduct ?? offer.name} tại quầy. Voucher chuyển sang Đã dùng.`, createdAt: now.toISOString() });
+  next = log(next, "Đổi quà", `${customer.memberCode} nhận quà "${offer.giftProduct ?? offer.name}" bằng voucher ${code} — không tạo hoá đơn, không tích điểm`, "success", now);
+  return { ok: true, state: next, offer: done, customer };
 }
 
 // ---------------------------------------------------------------------------
-// UC-08 — Configure earn rate and tier thresholds
+// UC-08 — Configure earn rate and rank rules
 // ---------------------------------------------------------------------------
 
-export type ConfigError =
-  | "invalid" // EF-01 — value ≤ 0 (or not a whole number)
-  | "not_increasing" // EF-02 / BR-19
-  | "conflict" // EF-03 — another Admin saved first
-  | "system_error"; // EF-04 — old config kept
-
+export type ConfigError = "invalid" | "not_increasing" | "conflict" | "system_error";
 export type ConfigResult = { ok: true; state: LoyaltyState } | { ok: false; state: LoyaltyState; reason: ConfigError };
 
 const isPositiveInt = (n: number) => Number.isInteger(n) && n > 0;
 
-/** Main flow step 3 / EF-01 */
 export function validateEarnRate(rate: number): ConfigError | null {
   return isPositiveInt(rate) ? null : "invalid";
 }
 
-/** EF-01 / EF-02 / BR-19 — Thành viên (0) < Bạc < Vàng < Kim cương */
-export function validateThresholds(th: TierThresholds): ConfigError | null {
-  if (![th.silver, th.gold, th.vip].every(isPositiveInt)) return "invalid";
-  if (!(th.silver < th.gold && th.gold < th.vip)) return "not_increasing";
+/** BR-19 — every value > 0, and both orders and spend strictly increase Bạc < Vàng < Kim cương */
+export function validateTierRules(r: TierRules, minOrderValue: number): ConfigError | null {
+  const all = [r.silver, r.gold, r.vip];
+  if (!all.every((x) => isPositiveInt(x.orders) && isPositiveInt(x.spend)) || !isPositiveInt(minOrderValue)) return "invalid";
+  if (!(r.silver.orders < r.gold.orders && r.gold.orders < r.vip.orders && r.silver.spend < r.gold.spend && r.gold.spend < r.vip.spend)) return "not_increasing";
   return null;
 }
 
-/** AF-01 step 2 — who would move up / down if these thresholds were applied at the next review */
-export function previewTierChanges(state: LoyaltyState, th: TierThresholds) {
+/** Who would reach a different rank with their current progress under these rules */
+export function previewTierChanges(state: LoyaltyState, rules: TierRules) {
   const up: { customer: Customer; to: TierId }[] = [];
   const down: { customer: Customer; to: TierId }[] = [];
   let same = 0;
   for (const c of state.customers) {
-    const to = tierForPoints(c.earned12m, th);
-    if (tierRank(to) > tierRank(c.tier)) up.push({ customer: c, to });
-    else if (tierRank(to) < tierRank(c.tier)) down.push({ customer: c, to });
+    const nowTier = tierForProgress(c.cycleOrders, c.cycleSpend, state.settings.tierRules);
+    const to = tierForProgress(c.cycleOrders, c.cycleSpend, rules);
+    if (tierRank(to) > tierRank(nowTier)) up.push({ customer: c, to });
+    else if (tierRank(to) < tierRank(nowTier)) down.push({ customer: c, to });
     else same += 1;
   }
   return { up, down, same };
 }
 
-function guardConfig(state: LoyaltyState, baseVersion: number, ref: string, actor: string, now: Date): ConfigResult | null {
+function guardConfig(state: LoyaltyState, baseVersion: number, actor: string, now: Date): ConfigResult | null {
   if (baseVersion !== state.settings.configVersion) {
-    return { ok: false, state: log(state, `${ref} EF-03`, "Cấu hình đã được Admin khác thay đổi — từ chối lưu, yêu cầu tải lại", "warn", now, actor), reason: "conflict" };
+    return { ok: false, state: log(state, "Cấu hình", "Cấu hình đã được Admin khác thay đổi — từ chối lưu, yêu cầu tải lại", "warn", now, actor), reason: "conflict" };
   }
   if (state.settings.simulateConfigError) {
     const next = { ...state, settings: { ...state.settings, simulateConfigError: false } };
-    return { ok: false, state: log(next, `${ref} EF-04`, "Lỗi hệ thống khi lưu cấu hình — giữ nguyên cấu hình cũ", "error", now, actor), reason: "system_error" };
+    return { ok: false, state: log(next, "Cấu hình", "Lỗi hệ thống khi lưu cấu hình — giữ nguyên cấu hình cũ", "error", now, actor), reason: "system_error" };
   }
   return null;
 }
 
-/** Main flow — new rate applies to transactions after saving; old transactions keep their rate (FR-02, BR-15). */
+/** The new rate applies to sales POS records after saving; earlier sales keep their rate (BR-15). */
 export function saveEarnRate(state: LoyaltyState, input: { rate: number; baseVersion: number; actor: string }, now = new Date()): ConfigResult {
   const invalid = validateEarnRate(input.rate);
-  if (invalid) return { ok: false, state: log(state, "UC-08 EF-01", `Tỷ lệ quy đổi ${input.rate} không hợp lệ — từ chối lưu`, "warn", now, input.actor), reason: invalid };
-  const blocked = guardConfig(state, input.baseVersion, "UC-08", input.actor, now);
+  if (invalid) return { ok: false, state: log(state, "Cấu hình", `Tỷ lệ quy đổi ${input.rate} không hợp lệ — từ chối lưu`, "warn", now, input.actor), reason: invalid };
+  const blocked = guardConfig(state, input.baseVersion, input.actor, now);
   if (blocked) return blocked;
   const old = state.settings.earnRate;
   const next: LoyaltyState = { ...state, settings: { ...state.settings, earnRate: input.rate, configVersion: state.settings.configVersion + 1 } };
+  return { ok: true, state: log(next, "Cấu hình", "Đổi tỷ lệ quy đổi (áp dụng cho giao dịch mới)", "success", now, input.actor, { before: `${vnd(old)} = 1 điểm`, after: `${vnd(input.rate)} = 1 điểm` }) };
+}
+
+export const describeRules = (r: TierRules, minOrder: number) =>
+  `Bạc ${r.silver.orders} đơn & ${vnd(r.silver.spend)} · Vàng ${r.gold.orders} đơn & ${vnd(r.gold.spend)} · Kim cương ${r.vip.orders} đơn & ${vnd(r.vip.spend)} · đơn hợp lệ từ ${vnd(minOrder)}`;
+
+/** BR-18 — rank rules and the minimum order value are saved as pending and start with the next cycle. */
+export function saveTierRules(state: LoyaltyState, input: { rules: TierRules; minOrderValue: number; baseVersion: number; actor: string }, now = new Date()): ConfigResult {
+  const invalid = validateTierRules(input.rules, input.minOrderValue);
+  if (invalid) {
+    const msg = invalid === "invalid" ? "Điều kiện hạng phải là số nguyên lớn hơn 0 — từ chối lưu" : "Điều kiện hạng không tăng dần (Bạc < Vàng < Kim cương) — từ chối lưu";
+    return { ok: false, state: log(state, "Cấu hình", msg, "warn", now, input.actor), reason: invalid };
+  }
+  const blocked = guardConfig(state, input.baseVersion, input.actor, now);
+  if (blocked) return blocked;
+  const s = state.settings;
+  const next: LoyaltyState = {
+    ...state,
+    settings: { ...s, pendingTierRules: structuredClone(input.rules), pendingMinOrderValue: input.minOrderValue, configVersion: s.configVersion + 1 },
+  };
   return {
     ok: true,
-    state: log(next, "UC-08 · BR-17", `Đổi tỷ lệ quy đổi ${old.toLocaleString("vi-VN")}đ → ${input.rate.toLocaleString("vi-VN")}đ = 1 điểm (áp dụng cho giao dịch mới)`, "success", now, input.actor),
+    state: log(next, "Cấu hình", "Lưu điều kiện hạng mới — áp dụng từ kỳ kế tiếp", "success", now, input.actor, {
+      before: describeRules(s.tierRules, s.minOrderValue),
+      after: describeRules(input.rules, input.minOrderValue),
+    }),
   };
 }
 
-/** AF-01 — thresholds are saved as pending and take effect at the next tier review (FR-17, BR-18). */
-export function saveTierThresholds(state: LoyaltyState, input: { thresholds: TierThresholds; baseVersion: number; actor: string }, now = new Date()): ConfigResult {
-  const th = input.thresholds;
-  const invalid = validateThresholds(th);
-  if (invalid) {
-    const msg = invalid === "invalid" ? "Ngưỡng hạng phải lớn hơn 0 — từ chối lưu" : "Ngưỡng không tăng dần (Bạc < Vàng < Kim cương) — từ chối lưu";
-    return { ok: false, state: log(state, invalid === "invalid" ? "UC-08 EF-01" : "UC-08 EF-02", msg, "warn", now, input.actor), reason: invalid };
+// ---------------------------------------------------------------------------
+// UC-11 — Cycle close · UC-12 — Bucket expiry · reminders
+// ---------------------------------------------------------------------------
+
+function closeOneCycle(state: LoyaltyState, cyc: Cycle, now: Date): { state: LoyaltyState; done: boolean; changed: number } {
+  const rules = state.settings.tierRules;
+  const todo = state.customers.filter((c) => c.lastClosedCycleId !== cyc.id);
+  const fail = state.settings.simulateJobError;
+  const batch = fail ? todo.slice(0, Math.ceil(todo.length / 2)) : todo;
+  let next = state;
+  let changed = 0;
+  for (const c of batch) {
+    if (c.skipCloseCycleId === cyc.id) {
+      // BR-46 — first close skipped, progress carries into the next full cycle
+      const { skipCloseCycleId: _skip, ...rest } = c;
+      next = { ...next, customers: next.customers.map((x) => (x.id === c.id ? { ...rest, lastClosedCycleId: cyc.id } : x)) };
+      next = log(next, "Chốt kỳ", `${c.memberCode} được bảo vệ kỳ đầu — bỏ qua kỳ chốt ${cyc.id}, giữ nguyên tiến trình`, "info", now);
+      continue;
+    }
+    const earned = tierForProgress(c.cycleOrders, c.cycleSpend, rules);
+    const updated: Customer = { ...c, retainedTier: earned, tier: earned, cycleOrders: 0, cycleSpend: 0, lastClosedCycleId: cyc.id };
+    next = { ...next, customers: next.customers.map((x) => (x.id === c.id ? updated : x)) };
+    if (earned !== c.tier) {
+      changed += 1;
+      next = notify(next, {
+        customerId: c.id,
+        kind: "tier",
+        title: `Hạng thành viên kỳ mới: ${tierLabel(earned)}`,
+        body: `Kỳ ${cyc.id} đã kết thúc với ${c.cycleOrders} đơn hợp lệ và chi tiêu ${vnd(c.cycleSpend)}. Tiến trình hạng bắt đầu lại từ 0; ví điểm không thay đổi.`,
+        createdAt: now.toISOString(),
+      });
+      next = log(next, "Chốt kỳ", `${c.memberCode}: ${tierLabel(c.tier)} → ${tierLabel(earned)} (${c.cycleOrders} đơn, ${vnd(c.cycleSpend)})`, "info", now);
+    }
   }
-  const blocked = guardConfig(state, input.baseVersion, "UC-08", input.actor, now);
-  if (blocked) return blocked;
-  const next: LoyaltyState = { ...state, settings: { ...state.settings, pendingTierThresholds: { ...th }, configVersion: state.settings.configVersion + 1 } };
-  return {
-    ok: true,
-    state: log(next, "UC-08 AF-01 · BR-17", `Lưu ngưỡng hạng mới Bạc ${th.silver} / Vàng ${th.gold} / Kim cương ${th.vip} — áp dụng từ kỳ xét hạng kế tiếp`, "success", now, input.actor),
+  if (fail) {
+    next = { ...next, settings: { ...next.settings, simulateJobError: false } };
+    return { state: log(next, "Chốt kỳ", `Tác vụ chốt kỳ ${cyc.id} dừng giữa chừng sau ${batch.length}/${todo.length} tài khoản — chạy lại sẽ tiếp tục, không xử lý trùng`, "error", now), done: false, changed };
+  }
+  const s = next.settings;
+  next = {
+    ...next,
+    settings: {
+      ...s,
+      currentCycleId: nextCycle(cyc).id,
+      tierRules: s.pendingTierRules ?? s.tierRules,
+      pendingTierRules: null,
+      minOrderValue: s.pendingMinOrderValue ?? s.minOrderValue,
+      pendingMinOrderValue: null,
+    },
   };
+  next = log(next, "Chốt kỳ", `Hoàn tất chốt kỳ ${cyc.id}: ${changed} tài khoản đổi hạng, tiến trình đặt lại về 0, ví điểm giữ nguyên${s.pendingTierRules ? "; áp dụng điều kiện hạng mới" : ""}`, "success", now);
+  return { state: next, done: true, changed };
+}
+
+/** UC-11 — closes every cycle that has ended. Safe to run again: each account is closed once per cycle. */
+export function runCycleClose(state: LoyaltyState, now = new Date()): { state: LoyaltyState; closed: number; changed: number; failed: boolean } {
+  let next = state;
+  let closed = 0;
+  let changed = 0;
+  while (cycleById(next.settings.currentCycleId).end.getTime() < now.getTime()) {
+    const r = closeOneCycle(next, cycleById(next.settings.currentCycleId), now);
+    next = r.state;
+    changed += r.changed;
+    if (!r.done) return { state: next, closed, changed, failed: true };
+    closed += 1;
+  }
+  return { state: next, closed, changed, failed: false };
+}
+
+/** UC-12 — removes what is left in buckets past their expiry. Never makes a balance negative, never touches ranks. */
+export function runExpirySweep(state: LoyaltyState, now = new Date()): { state: LoyaltyState; buckets: number; points: number; failed: boolean } {
+  const due = state.buckets.filter((b) => !b.sweptAt && new Date(b.expiresAt).getTime() < now.getTime());
+  const fail = state.settings.simulateJobError && due.length > 0;
+  const batch = fail ? due.slice(0, Math.ceil(due.length / 2)) : due;
+  let next = state;
+  let points = 0;
+  for (const b of batch) {
+    const expired = b.remaining;
+    points += expired;
+    next = {
+      ...next,
+      buckets: next.buckets.map((x) => (x.id === b.id ? { ...x, remaining: 0, sweptAt: now.toISOString(), expiredPoints: expired } : x)),
+      customers: next.customers.map((c) => (c.id === b.customerId ? { ...c, balance: c.balance - expired } : c)),
+    };
+    if (expired > 0) {
+      const tx: PointTransaction = { id: uid("tx"), customerId: b.customerId, type: "expire", points: -expired, title: `Điểm hết hạn - ${bucketLabel(b)}`, createdAt: now.toISOString() };
+      next = { ...next, transactions: [tx, ...next.transactions] };
+      next = notify(next, { customerId: b.customerId, kind: "expire", title: "Điểm đã hết hạn", body: `${pts(expired)} điểm của ${bucketLabel(b).toLowerCase()} đã hết hạn.`, createdAt: now.toISOString() });
+    }
+  }
+  if (fail) {
+    next = { ...next, settings: { ...next.settings, simulateJobError: false } };
+    next = log(next, "Hết hạn điểm", `Tác vụ hết hạn dừng giữa chừng sau ${batch.length}/${due.length} rổ — chạy lại sẽ tiếp tục, không trừ trùng`, "error", now);
+  } else if (batch.length > 0) {
+    next = log(next, "Hết hạn điểm", `Quét hết hạn: ${batch.length} rổ, trừ ${pts(points)} điểm còn lại`, "success", now);
+  }
+  return { state: next, buckets: batch.length, points, failed: fail };
+}
+
+export const EXPIRY_REMINDER_DAYS = [7, 1];
+export const RETENTION_REMINDER_DAYS = [14, 3];
+
+/** Daily reminders: point expiry 7 and 1 days ahead; rank retention 14 and 3 days before the customer's cycle end. One message per milestone. */
+export function runReminders(state: LoyaltyState, now = new Date()): { state: LoyaltyState; sent: number } {
+  let next = state;
+  let sent = 0;
+  const mark = (key: string) => {
+    next = { ...next, reminderKeys: [...next.reminderKeys, key] };
+    sent += 1;
+  };
+  for (const b of state.buckets) {
+    if (b.sweptAt || b.remaining <= 0) continue;
+    const days = daysUntilVN(now, new Date(b.expiresAt));
+    const key = `exp:${b.id}:${days}`;
+    if (!EXPIRY_REMINDER_DAYS.includes(days) || next.reminderKeys.includes(key)) continue;
+    next = notify(next, {
+      customerId: b.customerId,
+      kind: "expiry_reminder",
+      title: days === 1 ? "Điểm sẽ hết hạn vào ngày mai" : `Điểm sẽ hết hạn sau ${days} ngày`,
+      body: `${pts(b.remaining)} điểm (${bucketLabel(b).toLowerCase()}) hết hạn sau ${days} ngày. Đổi quà ngay để không bị mất điểm.`,
+      createdAt: now.toISOString(),
+    });
+    mark(key);
+  }
+  for (const c of state.customers) {
+    if (c.tier === "member") continue;
+    const end = effectiveCycleEnd(c, now);
+    const days = daysUntilVN(now, end);
+    const key = `ret:${c.id}:${cycleOf(end).id}:${days}`;
+    if (!RETENTION_REMINDER_DAYS.includes(days) || next.reminderKeys.includes(key)) continue;
+    const keep = tierProgress(c, state.settings.tierRules).keep;
+    if (!keep || keep.met) continue;
+    const parts = [keep.ordersRemaining > 0 ? `${keep.ordersRemaining} đơn hợp lệ` : "", keep.spendRemaining > 0 ? `chi tiêu ${vnd(keep.spendRemaining)}` : ""].filter(Boolean);
+    next = notify(next, {
+      customerId: c.id,
+      kind: "retention",
+      title: `Còn ${days} ngày để giữ hạng ${tierLabel(c.tier)}`,
+      body: `Bạn cần thêm ${parts.join(" và ")} trước khi kỳ kết thúc để giữ hạng ${tierLabel(c.tier)}.`,
+      createdAt: now.toISOString(),
+    });
+    mark(key);
+  }
+  if (sent > 0) next = log(next, "Nhắc nhở", `Gửi ${sent} nhắc nhở hết hạn điểm / giữ hạng`, "info", now);
+  return { state: next, sent };
+}
+
+export interface JobSummary {
+  released: number;
+  cyclesClosed: number;
+  expiredBuckets: number;
+  expiredPoints: number;
+  reminders: number;
+  failed: boolean;
+}
+
+/** Everything the scheduler does, in order. In the prototype it runs when the demo clock moves. */
+export function runScheduledJobs(state: LoyaltyState, now = new Date()): { state: LoyaltyState; summary: JobSummary } {
+  const a = releaseExpiredHolds(state, now);
+  const b = runCycleClose(a.state, now);
+  if (b.failed) return { state: b.state, summary: { released: a.released, cyclesClosed: b.closed, expiredBuckets: 0, expiredPoints: 0, reminders: 0, failed: true } };
+  const c = runExpirySweep(b.state, now);
+  const d = c.failed ? { state: c.state, sent: 0 } : runReminders(c.state, now);
+  return { state: d.state, summary: { released: a.released, cyclesClosed: b.closed, expiredBuckets: c.buckets, expiredPoints: c.points, reminders: d.sent, failed: c.failed } };
 }
 
 /**
- * Tier review period (BR-13, BR-18): pending thresholds come into force and every customer's tier is
- * recalculated from points earned in the last 12 months. Demo-triggered — the BRD does not set the period length.
+ * BR-46 — one-time start of the programme for existing customers: the retained rank comes from member-linked,
+ * return-adjusted invoices of the six months before launch; progress starts at 0; the cycle in progress is not
+ * closed for them; old points are converted at the same value into the oldest "legacy" bucket. Old offers are not migrated.
  */
-export function runTierReview(state: LoyaltyState, now = new Date()): { state: LoyaltyState; changed: number } {
-  const th = state.settings.pendingTierThresholds ?? state.settings.tierThresholds;
-  let next: LoyaltyState = { ...state, settings: { ...state.settings, tierThresholds: th, pendingTierThresholds: null } };
-  let changed = 0;
-  next = {
-    ...next,
-    customers: next.customers.map((c) => {
-      const to = tierForPoints(c.earned12m, th);
-      if (to === c.tier) return c;
-      changed += 1;
-      return { ...c, tier: to };
-    }),
-  };
-  for (const c of state.customers) {
-    const updated = next.customers.find((x) => x.id === c.id)!;
-    if (updated.tier === c.tier) continue;
-    const up = tierRank(updated.tier) > tierRank(c.tier);
-    next = notify(next, {
-      customerId: c.id,
-      kind: "tier",
-      title: up ? `Chúc mừng! Bạn đã lên hạng ${tierLabel(updated.tier)}` : `Hạng thành viên của bạn: ${tierLabel(updated.tier)}`,
-      body: `Kết quả xét hạng định kỳ theo điểm tích luỹ 12 tháng (${c.earned12m.toLocaleString("vi-VN")} điểm).`,
-      createdAt: now.toISOString(),
-    });
-  }
-  next = log(
-    next,
-    "BR-18 · BR-13",
-    `Kỳ xét hạng: áp dụng ngưỡng Bạc ${th.silver} / Vàng ${th.gold} / Kim cương ${th.vip} — ${changed} khách đổi hạng`,
-    "success",
-    now,
-  );
-  return { state: next, changed };
+export function initializeProgram(
+  state: LoyaltyState,
+  input: { launchAt: Date; oldRate: number; legacy: { customerId: string; oldBalance: number }[] },
+): LoyaltyState {
+  if (state.settings.initializedAt) return state; // runs once
+  const { tierRules, minOrderValue, earnRate } = state.settings;
+  const launch = input.launchAt.getTime();
+  const from = launch - 183 * DAY_MS;
+  const cyc = cycleOf(input.launchAt);
+  const legacyExpiry = bucketExpiry(monthKey(input.launchAt)).toISOString();
+  const buckets: PointBucket[] = [];
+  const customers = state.customers.map((c) => {
+    const invoices = state.invoices.filter((i) => i.customerId === c.id && new Date(i.createdAt).getTime() >= from && new Date(i.createdAt).getTime() < launch);
+    const net = invoices.map((i) => i.paid - i.returns.reduce((s, r) => s + r.refund, 0));
+    const retained = tierForProgress(net.filter((n) => n >= minOrderValue).length, net.reduce((s, n) => s + n, 0), tierRules);
+    const old = input.legacy.find((l) => l.customerId === c.id)?.oldBalance ?? 0;
+    const converted = Math.floor((old * input.oldRate) / earnRate);
+    if (converted > 0) buckets.push({ id: `bk_${c.id}_legacy`, customerId: c.id, month: "legacy", earned: converted, remaining: converted, expiresAt: legacyExpiry });
+    return { ...c, retainedTier: retained, tier: retained, cycleOrders: 0, cycleSpend: 0, balance: converted, debt: 0, skipCloseCycleId: cyc.id };
+  });
+  const next: LoyaltyState = { ...state, customers, buckets: [...state.buckets.filter((b) => b.month !== "legacy"), ...buckets], settings: { ...state.settings, initializedAt: input.launchAt.toISOString() } };
+  return log(next, "Khởi tạo", `Khởi tạo ${customers.length} khách hiện có: hạng theo 6 tháng trước vận hành, tiến trình từ 0, quy đổi điểm cũ vào rổ kế thừa`, "success", input.launchAt);
 }
 
-// ───────────── UC-05 / UC-09 — Admin manages coupons & vouchers ─────────────
+// ---------------------------------------------------------------------------
+// BR-45 — Risk review (manual, never locks an account automatically)
+// ---------------------------------------------------------------------------
 
-export type OfferDraft = Omit<Offer, "id" | "status"> & { id?: string; status?: Offer["status"] };
+export type RiskAction = "clear" | "block_redeem" | "block_privileged";
+export type RiskResult = { ok: true; state: LoyaltyState } | { ok: false; state: LoyaltyState; error: string };
 
-/** Returns a Vietnamese error message, or null when the draft is valid. */
+export function resolveRiskFlag(state: LoyaltyState, input: { flagId: string; action: RiskAction; reason: string; actor: string }, now = new Date()): RiskResult {
+  const flag = state.riskFlags.find((f) => f.id === input.flagId);
+  const customer = flag ? state.customers.find((c) => c.id === flag.customerId) : undefined;
+  if (!flag || !customer) return { ok: false, state, error: "Không tìm thấy cờ rủi ro" };
+  const reason = input.reason.trim();
+  if (reason.length < 3) return { ok: false, state, error: "Vui lòng nhập lý do xử lý" };
+
+  const upcoming = nextCycle(cycleOf(now)).id;
+  const restrictions =
+    input.action === "clear"
+      ? undefined
+      : input.action === "block_redeem"
+        ? { ...customer.restrictions, blockRedeem: true }
+        : { ...customer.restrictions, blockPrivilegedCycleId: upcoming };
+  const { restrictions: _old, ...bare } = customer;
+  const updated: Customer = restrictions ? { ...bare, restrictions } : bare;
+  const label: Record<RiskAction, string> = {
+    clear: "Gỡ cờ, bỏ mọi hạn chế",
+    block_redeem: "Khoá đổi quà bằng điểm",
+    block_privileged: `Chặn ưu đãi đặc quyền kỳ ${upcoming}`,
+  };
+  const next: LoyaltyState = {
+    ...state,
+    customers: state.customers.map((c) => (c.id === customer.id ? updated : c)),
+    riskFlags: state.riskFlags.map((f) =>
+      f.id === flag.id ? { ...f, status: input.action === "clear" ? ("cleared" as const) : ("restricted" as const), action: input.action, reason, resolvedBy: input.actor, resolvedAt: now.toISOString() } : f,
+    ),
+  };
+  const statusLabel = (f: RiskFlag) => (f.status === "open" ? "Đang chờ xử lý" : f.status === "cleared" ? "Đã gỡ cờ" : "Đang hạn chế");
+  return {
+    ok: true,
+    state: log(next, "Rủi ro", `${customer.memberCode}: ${label[input.action]} — lý do: ${reason}`, input.action === "clear" ? "info" : "warn", now, input.actor, {
+      before: statusLabel(flag),
+      after: label[input.action],
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// UC-05 / UC-09 — Admin manages coupons & vouchers
+// ---------------------------------------------------------------------------
+
+export type OfferDraft = Omit<Offer, "id" | "status" | "version"> & { id?: string; status?: Offer["status"]; baseVersion?: number };
+
 export function validateOffer(d: OfferDraft): string | null {
   if (!d.name.trim()) return "Vui lòng nhập tên ưu đãi";
   if (d.tiers.length === 0) return "Chọn ít nhất một hạng áp dụng";
   if (d.kind === "voucher") {
     if (!d.giftProduct?.trim()) return "Vui lòng nhập sản phẩm quà tặng";
     if (!Number.isInteger(d.cost) || (d.cost ?? 0) <= 0) return "Số điểm đổi phải là số nguyên dương";
+    // Vouchers always have a finite quantity; a new voucher needs at least 1
+    if (d.stock === null || !Number.isInteger(d.stock) || d.stock < (d.id ? 0 : 1)) return "Voucher phải có số lượng là số nguyên lớn hơn 0";
   } else {
     const v = d.discount?.value ?? 0;
     if (!(v > 0)) return "Mức giảm phải lớn hơn 0";
     if (d.discount?.type === "percent" && v > 100) return "Mức giảm phần trăm tối đa 100%";
+    const cap = d.discount?.maxDiscount;
+    if (cap !== undefined && (d.discount?.type !== "percent" || !isPositiveInt(cap))) return "Mức giảm tối đa phải là số nguyên lớn hơn 0 và chỉ dùng cho coupon phần trăm";
+    if (d.minOrder !== undefined && !isPositiveInt(d.minOrder)) return "Giá trị hoá đơn tối thiểu phải là số nguyên lớn hơn 0";
+    if (d.stock !== null && (!Number.isInteger(d.stock) || d.stock < 0)) return "Số lượng phải là số nguyên ≥ 0";
   }
   if (d.occasion !== "birthday") {
     if (!d.startAt || !d.endAt) return "Vui lòng chọn thời gian áp dụng";
     if (new Date(d.endAt) <= new Date(d.startAt)) return "Ngày kết thúc phải sau ngày bắt đầu";
   }
-  if (d.stock !== null && (!Number.isInteger(d.stock) || d.stock < 0)) return "Số lượng phải là số nguyên ≥ 0";
   return null;
 }
 
-/** Create or update an offer. Already-claimed offers keep their snapshot (BR-29). */
-export function saveOffer(state: LoyaltyState, draft: OfferDraft, now = new Date()): { ok: true; state: LoyaltyState; offer: Offer } | { ok: false; state: LoyaltyState; error: string } {
+export const OFFER_CONFLICT = "Ưu đãi này vừa được người khác chỉnh sửa. Vui lòng tải lại để xem nội dung mới nhất.";
+
+/** Create or update an offer. Offers already claimed keep their snapshot. Saving on a stale version is refused. */
+export function saveOffer(
+  state: LoyaltyState,
+  draft: OfferDraft,
+  now = new Date(),
+  actor = "Admin",
+): { ok: true; state: LoyaltyState; offer: Offer } | { ok: false; state: LoyaltyState; error: string; conflict?: true } {
   const error = validateOffer(draft);
   if (error) return { ok: false, state, error };
-  const ref = draft.kind === "voucher" ? "UC-09" : "UC-05";
   const existing = draft.id ? state.offers.find((o) => o.id === draft.id) : undefined;
-  const offer: Offer = { ...draft, id: existing?.id ?? uid("offer"), status: draft.status ?? existing?.status ?? "active", name: draft.name.trim() };
-  if (offer.occasion === "birthday") { delete offer.startAt; delete offer.endAt; }
+  if (existing && draft.baseVersion !== undefined && draft.baseVersion !== existing.version) {
+    return { ok: false, state: log(state, "Kho ưu đãi", `"${existing.name}" đã được Admin khác sửa — từ chối lưu, yêu cầu tải lại`, "warn", now, actor), error: OFFER_CONFLICT, conflict: true };
+  }
+  const { baseVersion: _base, ...fields } = draft;
+  const offer: Offer = { ...fields, id: existing?.id ?? uid("offer"), status: draft.status ?? existing?.status ?? "active", name: draft.name.trim(), version: (existing?.version ?? 0) + 1 };
+  if (offer.occasion === "birthday") {
+    delete offer.startAt;
+    delete offer.endAt;
+  }
   const offers = existing ? state.offers.map((o) => (o.id === offer.id ? offer : o)) : [offer, ...state.offers];
-  const next = log({ ...state, offers }, ref, `${existing ? "Cập nhật" : "Tạo mới"} ${offer.kind === "voucher" ? "voucher" : "coupon"} "${offer.name}"`, "success", now);
+  const kind = offer.kind === "voucher" ? "voucher" : "coupon";
+  const next = log({ ...state, offers }, "Kho ưu đãi", `${existing ? "Cập nhật" : "Tạo mới"} ${kind} "${offer.name}"${existing ? " — ưu đãi khách đã nhận giữ nội dung cũ" : ""}`, "success", now, actor);
   return { ok: true, state: next, offer };
 }
 
-/** Pause / resume — paused offers disappear from the app and cannot be claimed. */
-export function setOfferStatus(state: LoyaltyState, offerId: string, status: Offer["status"], now = new Date()): LoyaltyState {
+export function setOfferStatus(state: LoyaltyState, offerId: string, status: Offer["status"], now = new Date(), actor = "Admin"): LoyaltyState {
   const o = state.offers.find((x) => x.id === offerId);
   if (!o || o.status === status) return state;
-  const next = { ...state, offers: state.offers.map((x) => (x.id === offerId ? { ...x, status } : x)) };
-  return log(next, o.kind === "voucher" ? "UC-09" : "UC-05", `${status === "stopped" ? "Tạm dừng" : "Mở lại"} "${o.name}"`, status === "stopped" ? "warn" : "info", now);
+  const next = { ...state, offers: state.offers.map((x) => (x.id === offerId ? { ...x, status, version: x.version + 1 } : x)) };
+  return log(next, "Kho ưu đãi", `${status === "stopped" ? "Tạm dừng" : "Mở lại"} "${o.name}"`, status === "stopped" ? "warn" : "info", now, actor, {
+    before: o.status === "active" ? "Đang chạy" : "Đã dừng",
+    after: status === "active" ? "Đang chạy" : "Đã dừng",
+  });
 }
 
-/** BR-16 — an offer may be deleted only if no customer has redeemed/saved it; otherwise only stop it. */
+/** BR-16 — an offer may be deleted only if no customer has claimed it; otherwise it can only be stopped. */
 export function deleteBlockReason(state: LoyaltyState, offerId: string): string | null {
   const o = state.offers.find((x) => x.id === offerId);
   if (!o) return "Ưu đãi không tồn tại";
@@ -1097,10 +1682,10 @@ export function deleteBlockReason(state: LoyaltyState, offerId: string): string 
   return o.kind === "voucher" ? "Đã có khách đổi, chỉ có thể Dừng" : "Đã có khách lưu, chỉ có thể Dừng";
 }
 
-export function deleteOffer(state: LoyaltyState, offerId: string, now = new Date()): { ok: true; state: LoyaltyState } | { ok: false; state: LoyaltyState; error: string } {
+export function deleteOffer(state: LoyaltyState, offerId: string, now = new Date(), actor = "Admin"): { ok: true; state: LoyaltyState } | { ok: false; state: LoyaltyState; error: string } {
   const error = deleteBlockReason(state, offerId);
   if (error) return { ok: false, state, error };
   const o = state.offers.find((x) => x.id === offerId)!;
   const next = { ...state, offers: state.offers.filter((x) => x.id !== offerId) };
-  return { ok: true, state: log(next, o.kind === "voucher" ? "UC-09" : "UC-05", `Xoá ${o.kind === "voucher" ? "voucher" : "coupon"} "${o.name}"`, "warn", now) };
+  return { ok: true, state: log(next, "Kho ưu đãi", `Xoá ${o.kind === "voucher" ? "voucher" : "coupon"} "${o.name}"`, "warn", now, actor) };
 }

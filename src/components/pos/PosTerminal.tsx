@@ -22,10 +22,12 @@ import {
 } from "lucide-react";
 
 import { FauxQr } from "@/components/app/PhoneSheet";
+import { GiftVoucherDialog } from "@/components/pos/GiftVoucherDialog";
 import { ReturnDialog } from "@/components/pos/ReturnDialog";
 import { ScanOfferDialog } from "@/components/pos/ScanOfferDialog";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -60,7 +62,7 @@ import type { Customer, CustomerOffer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
 type LookupState = "idle" | "found" | "notfound" | "candidates" | "guest" | "register";
-/** subtotal − coupon discount = amount paid; points are earned on the subtotal (before the coupon) */
+/** subtotal − coupon discount = amount paid; points are earned on the amount paid (after the coupon) */
 interface Bill {
   invoiceId: string;
   subtotal: number;
@@ -79,6 +81,7 @@ const REG_ERR: Record<RegisterError, string> = {
   invalid_phone: "Số điện thoại không hợp lệ — cần 10 chữ số, bắt đầu bằng 0.",
   invalid_name: "Vui lòng nhập họ tên khách hàng.",
   invalid_birthday: "Ngày sinh không hợp lệ.",
+  no_consent: "Khách cần đồng ý chính sách bảo vệ dữ liệu cá nhân trước khi đăng ký.",
   duplicate: "Số điện thoại đã được đăng ký.",
   system_error: "Lỗi hệ thống — chưa tạo tài khoản. Vui lòng thử lại.",
 };
@@ -99,6 +102,8 @@ export function PosTerminal() {
   const [regName, setRegName] = useState("");
   const [regPhone, setRegPhone] = useState("");
   const [regBirthday, setRegBirthday] = useState("");
+  const [regConsent, setRegConsent] = useState(false);
+  const [giftOpen, setGiftOpen] = useState(false);
   const [regError, setRegError] = useState<{ reason: RegisterError; existing?: Customer } | null>(null);
   const [regBusy, setRegBusy] = useState(false);
   const [registered, setRegistered] = useState<Customer | null>(null);
@@ -120,11 +125,12 @@ export function PosTerminal() {
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const coupon = applied.find((o) => o.kind === "coupon");
   const gifts = applied.filter((o) => o.kind === "voucher");
-  // BR-29: discount comes from the content saved when the customer claimed the coupon
-  const discount = coupon?.discount ? couponDiscountAmount(coupon.discount, subtotal) : 0;
+  // Discount and conditions come from the content saved when the customer claimed the coupon
+  const discount = coupon?.discount ? couponDiscountAmount(coupon.discount, subtotal, coupon.minOrder ?? 0) : 0;
+  const belowCouponMin = !!coupon?.minOrder && subtotal < coupon.minOrder;
   const total = subtotal - discount;
-  // Points are earned on the total before the coupon discount
-  const estimate = member ? calcEarnedPoints(subtotal, state.settings.earnRate) : null;
+  // Points are earned on what the customer actually pays for goods, after the coupon
+  const estimate = member ? calcEarnedPoints(total, state.settings.earnRate) : null;
   const canPay = (subtotal > 0 || applied.length > 0) && (!!member || lookup === "guest") && !processing;
   const activeApp = state.customers.find((c) => c.id === state.activeCustomerId);
 
@@ -201,7 +207,7 @@ export function PosTerminal() {
   async function submitRegister() {
     setRegBusy(true);
     await new Promise((r) => setTimeout(r, 600));
-    const res = actions.register({ phone: regPhone, name: regName, ...(regBirthday ? { birthday: regBirthday } : {}), channel: "pos" });
+    const res = actions.register({ phone: regPhone, name: regName, ...(regBirthday ? { birthday: regBirthday } : {}), channel: "pos", consent: regConsent });
     setRegBusy(false);
     if (res.ok) {
       select(res.customer);
@@ -209,6 +215,7 @@ export function PosTerminal() {
       setRegError(null);
       setRegName("");
       setRegBirthday("");
+      setRegConsent(false);
       setRegistered(res.customer);
     } else setRegError({ reason: res.reason, ...(res.existing ? { existing: res.existing } : {}) });
   }
@@ -255,22 +262,24 @@ export function PosTerminal() {
         lines: lines.map((l) => ({ productId: l.id, name: l.name, price: l.price, qty: l.qty, ...(l.clearance ? { clearance: true } : {}) })),
         discount,
       });
+    // Payment succeeded → the offers held for this invoice become "Đã dùng"
+    if (applied.length > 0) actions.finalizeInvoiceOffers({ invoiceId: inv, offerIds: applied.map((o) => o.id) });
     if (!member || subtotal === 0) {
       setResult({ kind: "guest", ...bill, ...(member ? { memberName: member.name } : {}) });
       return;
     }
-    actions.logEvent("UC-01 B4", `POS gửi giao dịch (mã ${member.memberCode}, tạm tính ${formatVND(subtotal)}) sang Loyalty`);
+    actions.logEvent("UC-01 B4", `POS gửi giao dịch (mã ${member.memberCode}, thanh toán ${formatVND(amount)}) sang Loyalty`);
     if (state.settings.loyaltyOffline) {
       setProcessing({ label: "Đang chờ Loyalty phản hồi…", countdown: LOYALTY_TIMEOUT_MS / 1000 });
       await new Promise((r) => setTimeout(r, LOYALTY_TIMEOUT_MS));
-      actions.queuePurchase({ customerId: member.id, invoiceId: inv, amount: subtotal, ...(discount ? { discount } : {}) });
+      actions.queuePurchase({ customerId: member.id, invoiceId: inv, amount, ...(discount ? { discount } : {}) });
       setProcessing(null);
       setResult({ kind: "queued", ...bill, customerName: member.name });
       return;
     }
     setProcessing({ label: "Loyalty đang tính điểm…" });
     await new Promise((r) => setTimeout(r, 700));
-    const outcome = actions.purchase({ customerId: member.id, invoiceId: inv, amount: subtotal, ...(discount ? { discount } : {}) });
+    const outcome = actions.purchase({ customerId: member.id, invoiceId: inv, amount, ...(discount ? { discount } : {}) });
     setProcessing(null);
     setResult({ kind: "earned", ...bill, outcome });
   }
@@ -293,7 +302,10 @@ export function PosTerminal() {
             <p className="text-xs text-pos-foreground/60">Thu ngân: Phạm Minh An · Quầy 02</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="posAccent" onClick={() => setGiftOpen(true)} disabled={!!processing}>
+          <Gift /> Đổi quà bằng voucher
+        </Button>
         <Button size="sm" variant="pos" onClick={() => setReturnOpen(true)} disabled={!!processing}>
           <Undo2 /> Trả hàng
         </Button>
@@ -420,6 +432,9 @@ export function PosTerminal() {
                     <X className="size-4" />
                   </button>
                 </div>
+                <p className="text-[11px] text-pos-foreground/60">
+                  Kỳ này: {member.cycleOrders} đơn hợp lệ · {formatVND(member.cycleSpend)}
+                </p>
                 {member.balance < 0 && <p className="text-[11px] text-accent">Số dư âm do trả hàng — điểm của hoá đơn này sẽ bù phần âm trước.</p>}
                 {/* BR-26 — staff can set/change birthday */}
                 {editBirthday === null ? (
@@ -485,6 +500,10 @@ export function PosTerminal() {
                     onChange={(e) => setRegBirthday(e.target.value)}
                     className={cn(posInput, "mt-1")}
                   />
+                </label>
+                <label className="flex items-start gap-2 text-[11px] leading-snug text-pos-foreground/80">
+                  <Checkbox checked={regConsent} onCheckedChange={(v) => setRegConsent(v === true)} aria-label="Khách đồng ý chính sách bảo vệ dữ liệu cá nhân" className="mt-0.5" />
+                  <span>Khách đã được thông báo và đồng ý với chính sách bảo vệ dữ liệu cá nhân của MLS *</span>
                 </label>
                 {regError && (
                   <div role="alert" className="rounded-xl border border-accent/40 bg-accent/10 p-2 text-xs">
@@ -661,6 +680,7 @@ export function PosTerminal() {
                     <span className="block truncate text-[11px] text-pos-foreground/50">
                       {o.code}
                       {o.kind === "coupon" && o.discount ? ` · ${formatDiscount(o.discount)}` : " · trao quà cho khách"}
+                      {" · đang giữ cho hoá đơn"}
                       {o.customerId !== member?.id ? ` · của ${state.customers.find((c) => c.id === o.customerId)?.name ?? "khách khác"}` : ""}
                     </span>
                   </span>
@@ -679,6 +699,11 @@ export function PosTerminal() {
                   </Button>
                 </div>
               ))}
+              {belowCouponMin && coupon && (
+                <p role="alert" className="text-[11px] text-accent">
+                  Coupon chỉ áp dụng cho hoá đơn từ {formatVND(coupon.minOrder ?? 0)} — thêm sản phẩm hoặc gỡ coupon.
+                </p>
+              )}
               <Button size="sm" variant="pos" className="w-full" onClick={() => setScanOpen(true)} disabled={!member || !!result || !!processing}>
                 <QrCode /> Quét QR voucher / coupon
               </Button>
@@ -703,9 +728,9 @@ export function PosTerminal() {
               {estimate !== null && subtotal > 0 && (
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-pos-foreground/60">
-                    Điểm dự kiến ({formatPoints(state.settings.earnRate)}đ = 1 điểm{discount > 0 ? ", tính trên tạm tính" : ""})
+                    Điểm dự kiến ({formatPoints(state.settings.earnRate)}đ = 1 điểm{discount > 0 ? ", tính trên tiền thanh toán" : ""})
                   </span>
-                  <span className="shrink-0 font-semibold text-primary tabular">+{estimate}</span>
+                  <span className="shrink-0 font-semibold text-primary tabular">+{formatPoints(estimate)}</span>
                 </div>
               )}
             </div>
@@ -739,11 +764,13 @@ export function PosTerminal() {
           if (c && !result) select(c, "UC-07 AF-06");
         }}
       />
+      <GiftVoucherDialog open={giftOpen} onClose={() => setGiftOpen(false)} />
       <ScanOfferDialog
         open={scanOpen}
         onClose={() => setScanOpen(false)}
         invoiceId={invoiceId}
         customerId={memberId}
+        subtotal={subtotal}
         applied={applied}
         onApplied={(o) => setApplied((a) => [...a, o])}
       />
@@ -800,14 +827,21 @@ function PosResultDialog({ result, onClose }: { result: Result | null; onClose: 
             </DialogHeader>
             <div className="relative overflow-hidden rounded-2xl bg-brand p-5 text-center text-primary-foreground">
               <p className="text-sm opacity-80">{result.outcome.customer.name} nhận được</p>
-              <p className="animate-pop font-display text-5xl font-extrabold tabular">+{result.outcome.points}</p>
+              <p className="animate-pop font-display text-5xl font-extrabold tabular">+{formatPoints(result.outcome.points)}</p>
               <p className="text-sm opacity-80">điểm thưởng</p>
             </div>
             <dl className="space-y-1.5 text-sm">
               <Row label="Hoá đơn" value={`#${result.invoiceId}`} />
               <BillRows bill={result} />
-              <Row label={result.discount > 0 ? "Điểm (trên tạm tính, làm tròn xuống)" : "Điểm (làm tròn xuống)"} value={`${result.outcome.points} điểm`} />
-              {result.outcome.coveredNegative > 0 && <Row label="Bù vào số dư âm" value={`${result.outcome.coveredNegative} điểm`} />}
+              <Row label={result.discount > 0 ? "Điểm (trên tiền thanh toán, làm tròn xuống)" : "Điểm (làm tròn xuống)"} value={`${formatPoints(result.outcome.points)} điểm`} />
+              <Row
+                label="Tiến trình hạng kỳ này"
+                value={`${result.outcome.customer.cycleOrders} đơn · ${formatVND(result.outcome.customer.cycleSpend)}`}
+              />
+              {!result.outcome.countedOrder && !result.outcome.lateForCycle && !result.outcome.duplicate && (
+                <p className="text-xs text-muted-foreground">Hoá đơn dưới mức tối thiểu nên không tính là một đơn hợp lệ; chi tiêu và điểm vẫn được cộng.</p>
+              )}
+              {result.outcome.coveredNegative > 0 && <Row label="Bù vào số dư âm" value={`${formatPoints(result.outcome.coveredNegative)} điểm`} />}
               <Row label="Số dư mới" value={`${formatPoints(result.outcome.customer.balance)} điểm`} strong />
             </dl>
             {result.outcome.tierUpgradedTo && (

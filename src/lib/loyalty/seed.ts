@@ -1,5 +1,17 @@
-import { endOfDayVN } from "./engine";
-import type { LoyaltyState } from "./types";
+import {
+  DEFAULT_EARN_RATE,
+  DEFAULT_MIN_ORDER_VALUE,
+  DEFAULT_TIER_RULES,
+  acceptReturn,
+  applyPurchase,
+  applyReturnPoints,
+  bucketExpiry,
+  claimOffer,
+  cycleOf,
+  monthKey,
+  recordSale,
+} from "./engine";
+import type { Customer, LoyaltyState, Offer, TierId } from "./types";
 
 export interface Product {
   id: string;
@@ -65,93 +77,147 @@ export const PRODUCTS: Product[] = [
   { id: "p39", name: "Băng đô rửa mặt", price: 29000, emoji: "🎗️", category: "Chăm Sóc Cá Nhân", clearance: true },
 ];
 
-const line = (id: string, qty: number, returnedQty = 0) => {
+const line = (id: string, qty: number) => {
   const p = PRODUCTS.find((x) => x.id === id)!;
-  return { productId: p.id, name: p.name, price: p.price, qty, returnedQty, ...(p.clearance ? { clearance: true } : {}) };
+  return { productId: p.id, name: p.name, price: p.price, qty, ...(p.clearance ? { clearance: true } : {}) };
 };
 
-const d = (s: string) => new Date(`${s}T10:00:00+07:00`).toISOString();
 const DAY = 86400000;
+const ALL: TierId[] = ["member", "silver", "gold", "vip"];
 
 /**
- * Demo data. Offer date ranges are relative to `now` so the demo always has live offers,
- * and Thảo Vy's birthday falls in the current month so the birthday coupon (BR-20) is visible.
+ * Demo data, built by replaying sales, exchanges and one return through the real rules so that wallets,
+ * monthly buckets and rank progress always agree. Dates are relative to `now` (and kept inside the current
+ * six-month cycle) so the demo always has live offers and visible rank progress.
  */
 export function createSeedState(now = new Date()): LoyaltyState {
-  const rel = (days: number) => new Date(now.getTime() + days * DAY).toISOString();
-  const vnMonth = String(new Date(now.getTime() + 7 * 3600_000).getUTCMonth() + 1).padStart(2, "0");
-  return {
+  const rel = (days: number) => new Date(now.getTime() + days * DAY);
+  const iso = (days: number) => rel(days).toISOString();
+  const cyc = cycleOf(now);
+  /** `daysAgo` days back, but never before the current cycle started (order of events is kept) */
+  const inCycle = (daysAgo: number) => new Date(Math.min(now.getTime(), Math.max(now.getTime() - daysAgo * DAY, cyc.start.getTime() + (200 - daysAgo) * 60_000)));
+  const vn = new Date(now.getTime() + 7 * 3600_000);
+  const vnMonth = String(vn.getUTCMonth() + 1).padStart(2, "0");
+  /** Same month last year — its bucket expires at the end of this month */
+  const lastYear = new Date(Date.UTC(vn.getUTCFullYear() - 1, vn.getUTCMonth(), 15, 3));
+  const launch = rel(-150);
+
+  const customer = (c: Pick<Customer, "id" | "memberCode" | "phone" | "name" | "retainedTier" | "joinedAt"> & { birthday?: string }): Customer => ({
+    ...c,
+    tier: c.retainedTier,
+    balance: 0,
+    debt: 0,
+    cycleOrders: 0,
+    cycleSpend: 0,
+    channel: "seed",
+    consentAt: c.joinedAt,
+  });
+  const nam = customer({ id: "c3", memberCode: "MLS000342", phone: "0987654321", name: "Lê Hoàng Nam", retainedTier: "member", joinedAt: iso(-20) });
+  const namProtected = cyc.end.getTime() - rel(-20).getTime() < 60 * DAY;
+
+  const offer = (o: Omit<Offer, "status" | "version">): Offer => ({ ...o, status: "active", version: 1 });
+
+  let s: LoyaltyState = {
     activeCustomerId: "c1",
     customers: [
-      { id: "c1", memberCode: "MLS000123", phone: "0901234567", name: "Nguyễn Thảo Vy", birthday: `1996-${vnMonth}-12`, tier: "gold", balance: 1450, earned12m: 1450, joinedAt: d("2025-11-02"), channel: "seed" },
-      { id: "c2", memberCode: "MLS000087", phone: "0912345678", name: "Trần Minh Khoa", birthday: "1990-03-08", tier: "vip", balance: 3200, earned12m: 3900, joinedAt: d("2024-06-15"), channel: "seed" },
-      { id: "c3", memberCode: "MLS000342", phone: "0987654321", name: "Lê Hoàng Nam", tier: "member", balance: 120, earned12m: 164, joinedAt: d("2026-08-20"), channel: "seed" },
-      { id: "c4", memberCode: "MLS000256", phone: "0938765432", name: "Phạm Thu Hà", birthday: "1999-07-21", tier: "silver", balance: -35, earned12m: 315, joinedAt: d("2026-02-14"), channel: "seed" },
+      customer({ id: "c1", memberCode: "MLS000123", phone: "0901234567", name: "Nguyễn Thảo Vy", birthday: `1996-${vnMonth}-12`, retainedTier: "gold", joinedAt: "2025-11-02T03:00:00.000Z" }),
+      { ...customer({ id: "c2", memberCode: "MLS000087", phone: "0912345678", name: "Trần Minh Khoa", birthday: "1990-03-08", retainedTier: "vip", joinedAt: "2024-06-15T03:00:00.000Z" }), balance: 15000 },
+      namProtected ? { ...nam, skipCloseCycleId: cyc.id } : nam,
+      customer({ id: "c4", memberCode: "MLS000256", phone: "0938765432", name: "Phạm Thu Hà", birthday: "1999-07-21", retainedTier: "silver", joinedAt: "2026-02-14T03:00:00.000Z" }),
     ],
-    transactions: [
-      // Recent sales (within the 7-day return window, A9) — used to demo UC-07
-      { id: "t11", customerId: "c1", type: "earn", points: 105, title: "Mua hàng - Hoá đơn #A1388", invoiceId: "A1388", amount: 1051000, rate: 10000, discount: 30000, createdAt: rel(-1) },
-      { id: "t12", customerId: "c3", type: "earn", points: 130, title: "Mua hàng - Hoá đơn #A1395", invoiceId: "A1395", amount: 1309000, rate: 10000, createdAt: rel(-3) },
-      { id: "t1", customerId: "c1", type: "earn", points: 245, title: "Mua hàng - Hoá đơn #A1234", invoiceId: "A1234", amount: 2450000, rate: 10000, createdAt: d("2026-10-18") },
-      { id: "t2", customerId: "c1", type: "redeem", points: -300, title: "Đổi voucher - Ly giữ nhiệt MLS", createdAt: d("2026-10-15") },
-      { id: "t3", customerId: "c1", type: "earn", points: 120, title: "Mua hàng - Hoá đơn #A1198", invoiceId: "A1198", amount: 1200000, rate: 10000, createdAt: d("2026-10-10") },
-      { id: "t4", customerId: "c1", type: "earn", points: 48, title: "Mua hàng - Hoá đơn #A1150", invoiceId: "A1150", amount: 489000, rate: 10000, createdAt: d("2026-09-28") },
-      { id: "t5", customerId: "c2", type: "earn", points: 89, title: "Mua hàng - Hoá đơn #A1301", invoiceId: "A1301", amount: 899000, rate: 10000, createdAt: d("2026-10-05") },
-      { id: "t6", customerId: "c2", type: "redeem", points: -700, title: "Đổi voucher - Bộ dưỡng da mini", createdAt: d("2026-09-21") },
-      { id: "t7", customerId: "c3", type: "earn", points: 34, title: "Mua hàng - Hoá đơn #A1288", invoiceId: "A1288", amount: 345000, rate: 10000, createdAt: d("2026-09-30") },
-      { id: "t8", customerId: "c4", type: "earn", points: 85, title: "Mua hàng - Hoá đơn #A1310", invoiceId: "A1310", amount: 850000, rate: 10000, createdAt: d("2026-10-08") },
-      { id: "t9", customerId: "c4", type: "redeem", points: -300, title: "Đổi voucher - Ly giữ nhiệt MLS", createdAt: d("2026-10-09") },
-      { id: "t10", customerId: "c4", type: "reversal", points: -85, title: "Trả hàng - Hoá đơn #A1310", invoiceId: "A1310", amount: 850000, rate: 10000, createdAt: d("2026-10-12") },
-    ],
+    // Khoa's points from the old programme, converted once into the oldest bucket (BR-46)
+    buckets: [{ id: "bk_c2_legacy", customerId: "c2", month: "legacy", earned: 15000, remaining: 15000, expiresAt: bucketExpiry(monthKey(launch)).toISOString() }],
+    transactions: [],
     offers: [
       // Voucher – quà tặng (đổi bằng điểm)
-      { id: "o1", kind: "voucher", name: "Ly giữ nhiệt MLS", description: "Ly giữ nhiệt 500ml in logo MLS. Nhận tại quầy khi xuất trình QR.", emoji: "🥤", tiers: ["member", "silver", "gold", "vip"], cost: 300, giftProduct: "Ly giữ nhiệt MLS 500ml", startAt: rel(-20), endAt: rel(40), stock: 40, status: "active" },
-      { id: "o2", kind: "voucher", name: "Bộ dưỡng da mini", description: "Set 4 sản phẩm dưỡng da size du lịch.", emoji: "🎁", tiers: ["silver", "gold", "vip"], cost: 700, giftProduct: "Set dưỡng da mini 4 món", startAt: rel(-10), endAt: rel(50), stock: 6, status: "active" },
-      { id: "o3", kind: "voucher", name: "Serum Vitamin C 15%", description: "Chai 30ml — đổi điểm nhận nguyên chai.", emoji: "🍊", tiers: ["gold", "vip"], cost: 1200, giftProduct: "Serum Vitamin C 15% 30ml", startAt: rel(-5), endAt: rel(30), stock: 15, status: "active" },
-      { id: "o4", kind: "voucher", name: "Máy rửa mặt sonic", description: "Phiên bản giới hạn dành riêng hạng Kim cương.", emoji: "🫧", tiers: ["vip"], cost: 2500, giftProduct: "Máy rửa mặt sonic MLS", startAt: rel(-5), endAt: rel(25), stock: 5, status: "active" },
-      { id: "o5", kind: "voucher", name: "Túi tote canvas", description: "Túi vải canvas thân thiện môi trường.", emoji: "👜", tiers: ["member", "silver", "gold", "vip"], cost: 150, giftProduct: "Túi tote canvas MLS", startAt: rel(-30), endAt: rel(20), stock: 0, status: "active" },
-      { id: "o6", kind: "voucher", name: "Kem dưỡng ẩm ban đêm", description: "Hũ 50ml — chỉ hạng Vàng trở lên.", emoji: "🌙", tiers: ["gold", "vip"], cost: 1800, giftProduct: "Kem dưỡng ẩm ban đêm 50ml", startAt: rel(-3), endAt: rel(45), stock: null, status: "active" },
+      offer({ id: "o1", kind: "voucher", name: "Ly giữ nhiệt MLS", description: "Ly giữ nhiệt 500ml in logo MLS. Nhận tại quầy khi xuất trình QR.", emoji: "🥤", tiers: ALL, cost: 1500, giftProduct: "Ly giữ nhiệt MLS 500ml", startAt: iso(-200), endAt: iso(40), stock: 40 }),
+      offer({ id: "o2", kind: "voucher", name: "Bộ dưỡng da mini", description: "Set 4 sản phẩm dưỡng da size du lịch.", emoji: "🎁", tiers: ["silver", "gold", "vip"], cost: 3000, giftProduct: "Set dưỡng da mini 4 món", startAt: iso(-200), endAt: iso(50), stock: 6 }),
+      offer({ id: "o3", kind: "voucher", name: "Serum Vitamin C 15%", description: "Chai 30ml — đổi điểm nhận nguyên chai.", emoji: "🍊", tiers: ["gold", "vip"], cost: 5000, giftProduct: "Serum Vitamin C 15% 30ml", startAt: iso(-5), endAt: iso(30), stock: 15 }),
+      offer({ id: "o4", kind: "voucher", name: "Máy rửa mặt sonic", description: "Phiên bản giới hạn dành riêng hạng Kim cương.", emoji: "🫧", tiers: ["vip"], cost: 12000, giftProduct: "Máy rửa mặt sonic MLS", startAt: iso(-5), endAt: iso(25), stock: 5 }),
+      offer({ id: "o5", kind: "voucher", name: "Túi tote canvas", description: "Túi vải canvas thân thiện môi trường.", emoji: "👜", tiers: ALL, cost: 800, giftProduct: "Túi tote canvas MLS", startAt: iso(-30), endAt: iso(20), stock: 0 }),
+      offer({ id: "o6", kind: "voucher", name: "Kem dưỡng ẩm ban đêm", description: "Hũ 50ml — chỉ hạng Vàng trở lên.", emoji: "🌙", tiers: ["gold", "vip"], cost: 8000, giftProduct: "Kem dưỡng ẩm ban đêm 50ml", startAt: iso(-3), endAt: iso(45), stock: 20 }),
       // Coupon – giảm giá (lưu miễn phí)
-      { id: "o7", kind: "coupon", name: "Sinh nhật vui vẻ", description: "Quà sinh nhật từ MLS — dùng trong suốt tháng sinh của bạn.", emoji: "🎂", tiers: ["member", "silver", "gold", "vip"], discount: { type: "percent", value: 20 }, occasion: "birthday", stock: null, status: "active" },
-      { id: "o8", kind: "coupon", name: "Ngày đôi 11.11", description: "Ưu đãi ngày đôi cho mọi thành viên.", emoji: "🛍️", tiers: ["member", "silver", "gold", "vip"], discount: { type: "amount", value: 50000 }, occasion: "other", startAt: rel(-2), endAt: rel(12), stock: 200, status: "active" },
-      { id: "o9", kind: "coupon", name: "Tri ân Kim cương", description: "Đặc quyền riêng hạng Kim cương (VIP).", emoji: "💎", tiers: ["vip"], discount: { type: "percent", value: 15 }, occasion: "other", startAt: rel(-7), endAt: rel(23), stock: 3, status: "active" },
-      { id: "o10", kind: "coupon", name: "Bạc & Vàng cuối tuần", description: "Giảm giá cuối tuần cho hạng Bạc và Vàng.", emoji: "🌿", tiers: ["silver", "gold"], discount: { type: "amount", value: 30000 }, occasion: "other", startAt: rel(-1), endAt: rel(6), stock: null, status: "active" },
-      { id: "o11", kind: "coupon", name: "Chào thu", description: "Chương trình đã kết thúc — dùng để demo mã hết hạn.", emoji: "🍂", tiers: ["member", "silver", "gold", "vip"], discount: { type: "amount", value: 40000 }, occasion: "other", startAt: rel(-60), endAt: rel(-45), stock: null, status: "active" },
+      offer({ id: "o7", kind: "coupon", name: "Sinh nhật vui vẻ", description: "Quà sinh nhật từ MLS — dùng trong suốt tháng sinh của bạn.", emoji: "🎂", tiers: ALL, discount: { type: "percent", value: 20, maxDiscount: 100000 }, minOrder: 200000, occasion: "birthday", stock: null }),
+      offer({ id: "o8", kind: "coupon", name: "Ngày đôi", description: "Ưu đãi ngày đôi cho mọi thành viên.", emoji: "🛍️", tiers: ALL, discount: { type: "amount", value: 50000 }, minOrder: 300000, occasion: "other", startAt: iso(-2), endAt: iso(12), stock: 200 }),
+      offer({ id: "o9", kind: "coupon", name: "Tri ân Kim cương", description: "Đặc quyền riêng hạng Kim cương (VIP).", emoji: "💎", tiers: ["vip"], discount: { type: "percent", value: 15, maxDiscount: 150000 }, occasion: "other", startAt: iso(-7), endAt: iso(23), stock: 3 }),
+      offer({ id: "o10", kind: "coupon", name: "Bạc & Vàng cuối tuần", description: "Giảm giá cuối tuần cho hạng Bạc và Vàng.", emoji: "🌿", tiers: ["silver", "gold"], discount: { type: "amount", value: 30000 }, occasion: "other", startAt: iso(-2), endAt: iso(6), stock: null }),
+      offer({ id: "o11", kind: "coupon", name: "Chào thu", description: "Chương trình đã kết thúc — dùng để demo mã hết hạn.", emoji: "🍂", tiers: ALL, discount: { type: "amount", value: 40000 }, occasion: "other", startAt: iso(-60), endAt: iso(-45), stock: null }),
     ],
-    customerOffers: [
-      { id: "co1", customerId: "c1", offerId: "o1", kind: "voucher", name: "Ly giữ nhiệt MLS", description: "Ly giữ nhiệt 500ml in logo MLS. Nhận tại quầy khi xuất trình QR.", emoji: "🥤", code: "MLS-7KQ2X9PA", cost: 300, giftProduct: "Ly giữ nhiệt MLS 500ml", claimedAt: d("2026-10-15"), expiresAt: rel(40), status: "unused" },
-      { id: "co2", customerId: "c1", offerId: "o10", kind: "coupon", name: "Bạc & Vàng cuối tuần", description: "Giảm giá cuối tuần cho hạng Bạc và Vàng.", emoji: "🌿", code: "MLS-CPN30KVY", cost: 0, discount: { type: "amount", value: 30000 }, claimedAt: rel(-1), expiresAt: endOfDayVN(new Date(rel(6))).toISOString(), status: "unused" },
-      { id: "co3", customerId: "c1", offerId: "o11", kind: "coupon", name: "Chào thu", description: "Chương trình đã kết thúc — dùng để demo mã hết hạn.", emoji: "🍂", code: "MLS-HETHAN01", cost: 0, discount: { type: "amount", value: 40000 }, claimedAt: rel(-55), expiresAt: endOfDayVN(new Date(rel(-45))).toISOString(), status: "unused" },
-    ],
-    notifications: [
-      { id: "n1", customerId: "c1", kind: "earn", title: "Tích điểm thành công", body: "Bạn vừa nhận +245 điểm từ hoá đơn #A1234.", createdAt: d("2026-10-18"), read: true },
-    ],
+    customerOffers: [],
+    notifications: [],
     queue: [],
-    invoices: [
-      { id: "A1395", customerId: "c3", lines: [line("p8", 2), line("p3", 1)], subtotal: 1309000, discount: 0, paid: 1309000, createdAt: rel(-3), returns: [] },
-      // Walk-in guest, no member code → returning it deducts nothing (UC-07 EF-03)
-      { id: "A1391", lines: [line("p1", 1), line("p5", 1)], subtotal: 290000, discount: 0, paid: 290000, createdAt: rel(-2), returns: [] },
-      { id: "A1388", customerId: "c1", lines: [line("p3", 1), line("p2", 1), line("p4", 2), line("p9", 1)], subtotal: 1051000, discount: 30000, paid: 1021000, createdAt: rel(-1), returns: [] },
-      { id: "A1310", customerId: "c4", lines: [line("p1", 1, 1), line("p2", 1, 1), line("p5", 1, 1), line("p6", 1, 1)], subtotal: 850000, discount: 0, paid: 850000, createdAt: d("2026-10-08"),
-        returns: [{ id: "r1", createdAt: d("2026-10-12"), lines: [{ productId: "p1", qty: 1, condition: "sealed" }, { productId: "p2", qty: 1, condition: "sealed" }, { productId: "p5", qty: 1, condition: "sealed" }, { productId: "p6", qty: 1, condition: "sealed" }], value: 850000, refund: 850000, pointStatus: "deducted", points: 85 }] },
-      { id: "A1301", customerId: "c2", lines: [line("p3", 1), line("p8", 1)], subtotal: 899000, discount: 0, paid: 899000, createdAt: d("2026-10-05"), returns: [] },
-      { id: "A1288", customerId: "c3", lines: [line("p2", 1)], subtotal: 345000, discount: 0, paid: 345000, createdAt: d("2026-09-30"), returns: [] },
-      { id: "A1234", customerId: "c1", lines: [line("p2", 1), line("p3", 1), line("p4", 2), line("p6", 2), line("p7", 2), line("p8", 1)], subtotal: 2450000, discount: 0, paid: 2450000, createdAt: d("2026-10-18"), returns: [] },
-      { id: "A1198", customerId: "c1", lines: [line("p1", 1), line("p6", 1), line("p8", 2)], subtotal: 1200000, discount: 0, paid: 1200000, createdAt: d("2026-10-10"), returns: [] },
-      { id: "A1150", customerId: "c1", lines: [line("p3", 1)], subtotal: 489000, discount: 0, paid: 489000, createdAt: d("2026-09-28"), returns: [] },
-    ],
+    invoices: [],
+    riskFlags: [],
+    reminderKeys: [],
     settings: {
-      earnRate: 10000,
-      tierThresholds: { silver: 200, gold: 600, vip: 2000 },
-      pendingTierThresholds: null,
+      earnRate: DEFAULT_EARN_RATE,
+      tierRules: structuredClone(DEFAULT_TIER_RULES),
+      pendingTierRules: null,
+      minOrderValue: DEFAULT_MIN_ORDER_VALUE,
+      pendingMinOrderValue: null,
       configVersion: 1,
+      currentCycleId: cyc.id,
+      clockOffsetMs: 0,
+      initializedAt: launch.toISOString(),
       loyaltyOffline: false,
       simulateOutOfStock: false,
       simulateOfferStopped: false,
       simulateSystemError: false,
       simulateRegisterError: false,
       simulateConfigError: false,
+      simulateJobError: false,
+      simulateNotifyError: false,
     },
+    log: [],
+  };
+
+  const buy = (invoiceId: string, customerId: string | undefined, lines: [string, number][], at: Date, discount = 0) => {
+    s = recordSale(s, { invoiceId, ...(customerId ? { customerId } : {}), lines: lines.map(([id, qty]) => line(id, qty)), discount }, at);
+    const inv = s.invoices.find((i) => i.id === invoiceId)!;
+    if (customerId) s = applyPurchase(s, { customerId, invoiceId, amount: inv.paid, ...(discount ? { discount } : {}), occurredAt: at.toISOString() }, now).state;
+  };
+  const claim = (customerId: string, offerId: string, at: Date, code: string) => {
+    const r = claimOffer(s, customerId, offerId, at, code);
+    s = r.state;
+  };
+
+  // Thảo Vy — points from the same month last year (expire at the end of this month), then this cycle's sales
+  s = applyPurchase(s, { customerId: "c1", invoiceId: "A0871", amount: 2400000, occurredAt: lastYear.toISOString() }, now).state;
+  buy("A1150", "c1", [["p3", 1]], inCycle(38));
+  buy("A1198", "c1", [["p1", 1], ["p6", 1], ["p8", 2]], inCycle(26));
+  claim("c1", "o1", inCycle(21), "MLS-7KQ2X9PA");
+  buy("A1234", "c1", [["p2", 1], ["p3", 1], ["p4", 2], ["p6", 2], ["p7", 2], ["p8", 1]], inCycle(18));
+  claim("c1", "o11", rel(-55), "MLS-HETHAN01");
+  buy("A1388", "c1", [["p3", 1], ["p2", 1], ["p4", 2], ["p9", 1]], rel(-1), 30000);
+  claim("c1", "o10", rel(-1), "MLS-CPN30KVY");
+
+  // Minh Khoa — legacy points, one exchange, one sale
+  claim("c2", "o2", inCycle(45), "MLS-KHOAMINI");
+  buy("A1301", "c2", [["p3", 1], ["p8", 1]], inCycle(31));
+
+  // Thu Hà — exchanged a voucher, then returned a whole invoice: the wallet goes negative
+  buy("A1205", "c4", [["p8", 1], ["p7", 1]], inCycle(50));
+  buy("A1310", "c4", [["p1", 1], ["p2", 1], ["p5", 1], ["p6", 1]], inCycle(28));
+  claim("c4", "o1", inCycle(27), "MLS-HATHULY1");
+  const back = acceptReturn(s, { invoiceId: "A1310", lines: ["p1", "p2", "p5", "p6"].map((productId) => ({ productId, qty: 1, condition: "sealed" as const })) }, inCycle(25));
+  s = back.state;
+  if (back.ok) s = applyReturnPoints(s, { invoiceId: "A1310", returnId: back.ret.id }, inCycle(25)).state;
+
+  // Hoàng Nam — new member, one order away from Bạc
+  buy("A1288", "c3", [["p2", 1]], rel(-12));
+  buy("A1395", "c3", [["p8", 2], ["p3", 1]], rel(-3));
+
+  // Walk-in guest, no member code → returning it deducts nothing
+  buy("A1391", undefined, [["p1", 1], ["p5", 1]], rel(-2));
+
+  const vy = s.transactions.find((t) => t.invoiceId === "A1388");
+  return {
+    ...s,
+    transactions: [...s.transactions].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    invoices: [...s.invoices].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    notifications: [
+      { id: "n1", customerId: "c1", kind: "earn", title: "Tích điểm thành công", body: `Bạn vừa nhận +${(vy?.points ?? 0).toLocaleString("vi-VN")} điểm từ hoá đơn #A1388.`, createdAt: iso(-1), read: true, channel: "push", delivery: "sent", attempts: 1 },
+    ],
     log: [],
   };
 }
