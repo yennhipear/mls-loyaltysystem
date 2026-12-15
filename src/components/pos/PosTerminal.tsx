@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CakeSlice,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CloudOff,
   Gift,
   Loader2,
@@ -46,7 +48,7 @@ import {
   type RegisterError,
 } from "@/lib/loyalty/engine";
 import { PRODUCT_CATEGORIES, PRODUCTS, type ProductCategory } from "@/lib/loyalty/seed";
-import { isProductSortOption, PRODUCT_SORT_OPTIONS, sortCatalogProducts, type ProductSortOption } from "@/lib/pos/catalog";
+import { getCatalogPage, isProductSortOption, PRODUCT_SORT_OPTIONS, sortCatalogProducts, type ProductSortOption } from "@/lib/pos/catalog";
 
 /** Category tints in the botanical palette (sage, apricot, clay, moss…). */
 const CATEGORY_TINT: Record<ProductCategory, string> = {
@@ -93,6 +95,7 @@ export function PosTerminal() {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<ProductCategory | "all">("all");
   const [sortOption, setSortOption] = useState<ProductSortOption>("newest");
+  const [catalogPageNumber, setCatalogPageNumber] = useState(1);
   const [lookup, setLookup] = useState<LookupState>("idle");
   const [memberId, setMemberId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<Customer[]>([]);
@@ -117,10 +120,12 @@ export function PosTerminal() {
 
   const member = memberId ? state.customers.find((c) => c.id === memberId) ?? null : null;
   const identifierMatches = searchCustomersByIdentifier(state, query);
+  const productListRef = useRef<HTMLDivElement>(null);
   const visibleProducts = useMemo(() => {
     const categoryProducts = categoryFilter === "all" ? PRODUCTS : PRODUCTS.filter((product) => product.category === categoryFilter);
     return sortCatalogProducts(categoryProducts, state.invoices, sortOption);
   }, [categoryFilter, sortOption, state.invoices]);
+  const catalogPage = useMemo(() => getCatalogPage(visibleProducts, catalogPageNumber), [visibleProducts, catalogPageNumber]);
   const lines = PRODUCTS.filter((p) => cart[p.id]).map((p) => ({ ...p, qty: cart[p.id] ?? 0 }));
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
   const coupon = applied.find((o) => o.kind === "coupon");
@@ -233,6 +238,16 @@ export function PosTerminal() {
     setEditBirthday(null);
   }
 
+  function goToCatalogPage(page: number) {
+    setCatalogPageNumber(page);
+    productListRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function changeCategory(category: ProductCategory | "all") {
+    setCategoryFilter(category);
+    goToCatalogPage(1);
+  }
+
   function changeQty(id: string, delta: number) {
     setCart((c) => {
       const q = Math.max(0, (c[id] ?? 0) + delta);
@@ -335,16 +350,21 @@ export function PosTerminal() {
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 @3xl:grid-cols-[1fr_340px]">
         {/* Products */}
-        <div className="min-h-0 overflow-y-auto scrollbar-none">
+        <div ref={productListRef} className="min-h-0 overflow-y-auto scrollbar-none">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">Sản phẩm</p>
-              <span className="text-[11px] tabular text-muted-foreground">{visibleProducts.length}/{PRODUCTS.length}</span>
+              <span className="text-[11px] tabular text-muted-foreground">
+                {catalogPage.start}–{catalogPage.end}/{catalogPage.total}
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">Sắp xếp</span>
               <Select value={sortOption} onValueChange={(value) => {
-                if (isProductSortOption(value)) setSortOption(value);
+                if (isProductSortOption(value)) {
+                  setSortOption(value);
+                  goToCatalogPage(1);
+                }
               }}>
                 <SelectTrigger className="h-8 w-40 text-xs" aria-label="Sắp xếp sản phẩm">
                   <SelectValue />
@@ -363,7 +383,7 @@ export function PosTerminal() {
               size="sm"
               variant={categoryFilter === "all" ? "posAccent" : "pos"}
               aria-pressed={categoryFilter === "all"}
-              onClick={() => setCategoryFilter("all")}
+              onClick={() => changeCategory("all")}
               className="h-8 whitespace-normal"
             >
               Tất cả
@@ -375,7 +395,7 @@ export function PosTerminal() {
                 size="sm"
                 variant={categoryFilter === category ? "posAccent" : "pos"}
                 aria-pressed={categoryFilter === category}
-                onClick={() => setCategoryFilter(category)}
+                onClick={() => changeCategory(category)}
                 className="h-auto min-h-8 whitespace-normal text-left"
               >
                 {category}
@@ -383,7 +403,7 @@ export function PosTerminal() {
             ))}
           </div>
           <div className="grid grid-cols-2 gap-2 @lg:grid-cols-3 @5xl:grid-cols-4">
-            {visibleProducts.map((p) => (
+            {catalogPage.items.map((p) => (
               <Button
                 key={p.id}
                 variant="outline"
@@ -403,6 +423,49 @@ export function PosTerminal() {
               </Button>
             ))}
           </div>
+          {catalogPage.pageCount > 1 && (
+            <nav aria-label="Phân trang sản phẩm" className="mt-4 flex flex-wrap items-center justify-center gap-1.5 border-t border-pos-border pt-3">
+              <Button
+                type="button"
+                size="sm"
+                variant="pos"
+                className="size-8 px-0"
+                aria-label="Trang trước"
+                disabled={catalogPage.page === 1}
+                onClick={() => goToCatalogPage(catalogPage.page - 1)}
+              >
+                <ChevronLeft />
+              </Button>
+              {Array.from({ length: catalogPage.pageCount }, (_, index) => index + 1).map((pageNumber) => (
+                <Button
+                  key={pageNumber}
+                  type="button"
+                  size="sm"
+                  variant={catalogPage.page === pageNumber ? "posAccent" : "pos"}
+                  className="size-8 px-0 text-xs"
+                  aria-label={`Trang ${pageNumber}`}
+                  aria-current={catalogPage.page === pageNumber ? "page" : undefined}
+                  onClick={() => goToCatalogPage(pageNumber)}
+                >
+                  {pageNumber}
+                </Button>
+              ))}
+              <Button
+                type="button"
+                size="sm"
+                variant="pos"
+                className="size-8 px-0"
+                aria-label="Trang sau"
+                disabled={catalogPage.page === catalogPage.pageCount}
+                onClick={() => goToCatalogPage(catalogPage.page + 1)}
+              >
+                <ChevronRight />
+              </Button>
+              <span className="ml-1 text-[11px] text-muted-foreground">
+                {catalogPage.page}/{catalogPage.pageCount}
+              </span>
+            </nav>
+          )}
         </div>
 
         {/* Order panel */}

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { PRODUCT_CATEGORIES, PRODUCTS, type Product } from "../loyalty/seed";
 import type { Invoice } from "../loyalty/types";
-import { isProductSortOption, sortCatalogProducts } from "./catalog";
+import { CATALOG_PAGE_SIZE, getCatalogPage, isProductSortOption, sortCatalogProducts } from "./catalog";
 
 const products: Product[] = [
   { id: "p1", name: "Sản phẩm A", price: 300, emoji: "A", category: "Chăm Sóc Da Mặt" },
@@ -30,6 +30,29 @@ describe("POS product catalog", () => {
   it("uses all six selected categories and no other categories", () => {
     const categoriesInUse = [...new Set(PRODUCTS.map((product) => product.category))].sort();
     expect(categoriesInUse).toEqual([...PRODUCT_CATEGORIES].sort());
+  });
+
+  it("keeps every category within the requested 20 to 45 products", () => {
+    for (const category of PRODUCT_CATEGORIES) {
+      const count = PRODUCTS.filter((product) => product.category === category).length;
+      expect(count).toBeGreaterThanOrEqual(20);
+      expect(count).toBeLessThanOrEqual(45);
+    }
+  });
+
+  it("shows at most 20 products on each catalog page", () => {
+    const firstPage = getCatalogPage(PRODUCTS, 1);
+    expect(firstPage.items).toHaveLength(CATALOG_PAGE_SIZE);
+    expect(firstPage.items.length).toBeLessThanOrEqual(20);
+    expect(firstPage.start).toBe(1);
+    expect(firstPage.end).toBe(20);
+  });
+
+  it("shows the remaining products on the last page and clamps invalid pages", () => {
+    const lastPage = getCatalogPage(PRODUCTS, 999);
+    expect(lastPage.page).toBe(lastPage.pageCount);
+    expect(lastPage.items).toHaveLength(PRODUCTS.length % CATALOG_PAGE_SIZE);
+    expect(getCatalogPage(PRODUCTS, 0).page).toBe(1);
   });
 
   it("shows later-added catalog entries first in newest order", () => {

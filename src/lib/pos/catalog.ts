@@ -10,6 +10,25 @@ export const PRODUCT_SORT_OPTIONS = [
 
 export type ProductSortOption = (typeof PRODUCT_SORT_OPTIONS)[number]["value"];
 
+export const CATALOG_PAGE_SIZE = 20;
+
+/** Returns a valid one-based page and the visible slice, including an empty-catalog state. */
+export function getCatalogPage(products: readonly Product[], requestedPage: number, pageSize = CATALOG_PAGE_SIZE) {
+  const pageCount = Math.max(1, Math.ceil(products.length / pageSize));
+  const normalizedPage = Number.isFinite(requestedPage) ? Math.trunc(requestedPage) : 1;
+  const page = Math.min(pageCount, Math.max(1, normalizedPage));
+  const offset = (page - 1) * pageSize;
+
+  return {
+    items: products.slice(offset, offset + pageSize),
+    page,
+    pageCount,
+    total: products.length,
+    start: products.length === 0 ? 0 : offset + 1,
+    end: Math.min(offset + pageSize, products.length),
+  };
+}
+
 export function isProductSortOption(value: string): value is ProductSortOption {
   return PRODUCT_SORT_OPTIONS.some((option) => option.value === value);
 }

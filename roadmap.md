@@ -48,6 +48,11 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Phân loại sản phẩm theo sáu danh mục và thêm lọc/sắp xếp danh sách
 - [x] Kiểm thử thứ tự mới nhất, bán chạy (đã trừ hàng trả), và giá
 
+## Phân trang và mở rộng danh mục POS
+- [x] Mỗi danh mục có 24 sản phẩm, trong giới hạn 20–45 sản phẩm
+- [x] Hiển thị tối đa 20 sản phẩm mỗi trang, có điều hướng trang và đặt lại trang khi đổi bộ lọc/sắp xếp
+- [x] Kiểm thử quy tắc phân trang, số lượng danh mục và thao tác trên POS
+
 ## Chỉnh sửa hoá đơn POS trước thanh toán
 - [x] Thêm nút xóa sản phẩm và gỡ mã ưu đãi đã quét
 - [x] Khôi phục mã ưu đãi về chưa dùng khi gỡ trước thanh toán
