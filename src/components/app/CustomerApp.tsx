@@ -41,7 +41,8 @@ export function CustomerApp() {
   const openedAt = useRef(new Date().toISOString());
   const customerId = customer?.id ?? "";
 
-  const mine = state.notifications.filter((n) => n.customerId === customerId);
+  // A notification that failed to send never reached the phone
+  const mine = state.notifications.filter((n) => n.customerId === customerId && n.delivery !== "failed");
   const unread = mine.filter((n) => !n.read).length;
 
   // Push-style banner for new notifications
@@ -52,7 +53,7 @@ export function CustomerApp() {
     }
     const fresh = state.notifications.filter((n) => !seen.current!.has(n.id));
     fresh.forEach((n) => seen.current!.add(n.id));
-    const forMe = fresh.find((n) => n.customerId === customerId && n.createdAt >= openedAt.current);
+    const forMe = fresh.find((n) => n.customerId === customerId && n.delivery !== "failed" && n.createdAt >= openedAt.current);
     if (forMe) setBanner(forMe);
   }, [state.notifications, customerId]);
 

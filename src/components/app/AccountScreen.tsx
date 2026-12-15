@@ -12,7 +12,7 @@ import { useActiveCustomer, useLoyalty } from "@/lib/loyalty/store";
 export function AccountScreen() {
   const { actions } = useLoyalty();
   const customer = useActiveCustomer();
-  const prefs = customer.notifPrefs ?? DEFAULT_NOTIF_PREFS;
+  const prefs = { ...DEFAULT_NOTIF_PREFS, ...customer.notifPrefs };
   const toggle = (k: keyof NotificationPrefs, v: boolean) => actions.setNotificationPrefs(customer.id, { ...prefs, [k]: v });
 
   return (
@@ -48,6 +48,7 @@ export function AccountScreen() {
           value={customer.birthday ? formatDate(`${customer.birthday}T12:00:00+07:00`) : "Chưa khai báo"}
         />
         <Row icon={<CalendarDays className="size-4" />} label="Ngày tham gia" value={formatDate(customer.joinedAt)} />
+        <Row icon={<Info className="size-4" />} label="Đồng ý chính sách dữ liệu" value={customer.consentAt ? formatDate(customer.consentAt) : "Chưa ghi nhận"} />
       </dl>
       <p className="flex gap-2 rounded-xl bg-muted p-3 text-xs text-muted-foreground">
         <Info className="mt-0.5 size-3.5 shrink-0" />
@@ -62,9 +63,12 @@ export function AccountScreen() {
         <div className="divide-y divide-border">
           {(
             [
-              ["points", "Biến động điểm", "Cộng điểm, cộng bù, trừ điểm khi trả hàng"],
-              ["tier", "Thay đổi hạng", "Lên hạng hoặc đổi hạng sau kỳ xét hạng hằng quý"],
-              ["offers", "Ưu đãi", "Đổi voucher, lưu coupon thành công"],
+              ["transaction", "Trạng thái giao dịch", "Điểm cộng bù sau khi hệ thống đồng bộ lại"],
+              ["points", "Biến động điểm", "Cộng điểm, trừ điểm khi trả hàng, điểm hết hạn"],
+              ["offers", "Đổi quà / lưu ưu đãi", "Đổi voucher, lưu coupon, nhận quà tại quầy"],
+              ["tier", "Thay đổi hạng", "Lên hạng, đổi hạng khi trả hàng hoặc khi chốt kỳ"],
+              ["expiry", "Nhắc điểm sắp hết hạn", "Trước 7 ngày và 1 ngày"],
+              ["retention", "Nhắc giữ hạng", "Trước khi kỳ kết thúc 14 ngày và 3 ngày"],
             ] as const
           ).map(([k, label, hint]) => (
             <label key={k} className="flex cursor-pointer items-center gap-3 px-4 py-3">

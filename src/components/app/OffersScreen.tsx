@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { FauxQr, PhoneSheet } from "@/components/app/PhoneSheet";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatPoints } from "@/lib/format";
+import { formatDate, formatPoints, formatVND } from "@/lib/format";
 import {
   formatDiscount,
   isVipOnly,
@@ -16,7 +16,7 @@ import {
   type OfferAvailability,
   type OfferFilter,
 } from "@/lib/loyalty/engine";
-import { useActiveCustomer, useLoyalty } from "@/lib/loyalty/store";
+import { useActiveCustomer, useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { CustomerOffer, Offer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
@@ -40,7 +40,7 @@ export function OffersScreen({ onViewMine }: { onViewMine: () => void }) {
   const [filter, setFilter] = useState<OfferFilter>("all");
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [busy, setBusy] = useState(false);
-  const now = new Date();
+  const now = useNow();
 
   const items = listOffers(state, customer, filter, now);
   const findOffer = (id: string) => state.offers.find((o) => o.id === id);
@@ -126,6 +126,7 @@ export function OffersScreen({ onViewMine }: { onViewMine: () => void }) {
               ) : (
                 <>
                   <SheetRow label="Mức giảm" value={formatDiscount(detailOffer.discount!)} strong />
+                  {detailOffer.minOrder ? <SheetRow label="Hoá đơn tối thiểu" value={formatVND(detailOffer.minOrder)} /> : null}
                   <SheetRow label="Chi phí" value="Miễn phí (không trừ điểm)" />
                 </>
               )}
@@ -277,6 +278,8 @@ function BlockReason({ offer, state, balance }: { offer: Offer; state: OfferAvai
         ? `Số dư đang âm (${formatPoints(balance)} điểm) do trả hàng nên chưa thể đổi voucher. Điểm tích sau sẽ bù vào phần âm trước.`
         : state === "out_of_tier"
           ? `Ngoài hạng áp dụng — Áp dụng cho hạng: ${offer.tiers.map(tierLabel).join(", ")}.`
+          : state === "blocked"
+            ? "Tài khoản của bạn tạm thời chưa nhận được ưu đãi này. Vui lòng liên hệ cửa hàng để được hỗ trợ."
           : state === "sold_out"
             ? "Ưu đãi đã hết lượt."
             : state === "saved"
@@ -310,6 +313,7 @@ function FailedContent({
     insufficient: ["Số dư điểm đã thay đổi", `Số dư hiện tại (${formatPoints(balance)} điểm) không còn đủ để đổi “${offer.name}”. Giao dịch bị từ chối, không trừ điểm.`],
     negative_balance: ["Số dư đang âm", `Số dư ${formatPoints(balance)} điểm — chưa thể đổi voucher cho đến khi số dư không còn âm.`],
     out_of_tier: ["Ngoài hạng áp dụng", `Áp dụng cho hạng: ${offer.tiers.map(tierLabel).join(", ")}.`],
+    blocked: ["Chưa thể nhận ưu đãi này", "Tài khoản của bạn tạm thời chưa nhận được ưu đãi này. Vui lòng liên hệ cửa hàng để được hỗ trợ."],
     already_saved: ["Bạn đã lưu coupon này", "Mỗi coupon chỉ lưu được 1 lần. Xem trong Ưu đãi của tôi."],
     system_error: ["Có lỗi xảy ra", "Vui lòng thử lại. Điểm chưa bị trừ và số lượng ưu đãi không thay đổi."],
   };
@@ -379,7 +383,7 @@ function OfferCard({
               )}
             >
               {state === "out_of_tier" && <Lock className="size-3" />}
-              {state === "available" ? "Đổi" : state === "sold_out" ? "Hết lượt" : state === "out_of_tier" ? "Đã khoá" : "Không đủ điểm"}
+              {state === "available" ? "Đổi" : state === "sold_out" ? "Hết lượt" : state === "out_of_tier" ? "Đã khoá" : state === "blocked" ? "Tạm khoá" : "Không đủ điểm"}
             </button>
           ) : (
             <button
@@ -391,7 +395,7 @@ function OfferCard({
               )}
             >
               {state === "saved" ? <BookmarkCheck className="size-3.5" /> : <Bookmark className="size-3.5" />}
-              {state === "saved" ? "Đã lưu" : state === "sold_out" ? "Hết lượt" : "Lưu"}
+              {state === "saved" ? "Đã lưu" : state === "sold_out" ? "Hết lượt" : state === "blocked" ? "Tạm khoá" : "Lưu"}
             </button>
           )}
         </div>

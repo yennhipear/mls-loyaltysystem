@@ -6,7 +6,7 @@ import { formatDateTime, formatPoints } from "@/lib/format";
 import { useLoyalty } from "@/lib/loyalty/store";
 import { cn } from "@/lib/utils";
 
-const LABELS = { earn: "Tích điểm", redeem: "Đổi điểm", reversal: "Trả hàng" };
+const LABELS = { earn: "Tích điểm", redeem: "Đổi điểm", reversal: "Trả hàng", expire: "Hết hạn" };
 
 export function TransactionsPanel() {
   const { state } = useLoyalty();

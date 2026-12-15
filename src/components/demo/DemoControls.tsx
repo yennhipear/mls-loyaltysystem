@@ -4,8 +4,7 @@ import { toast } from "sonner";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { formatPoints, formatTime } from "@/lib/format";
-import { tierLabel, tiersFor } from "@/lib/loyalty/engine";
+import { formatDateTime, formatPoints } from "@/lib/format";
 import { useLoyalty } from "@/lib/loyalty/store";
 import { cn } from "@/lib/utils";
 
@@ -47,35 +46,6 @@ export function CustomerPicker({ label = "Khách hàng đang mở app" }: { labe
             Khách mới — tự đăng ký trên app
           </span>
         </button>
-      </div>
-    </div>
-  );
-}
-
-/** Read-only summary; editing lives on the admin page. */
-export function ProgramSettings() {
-  const { state } = useLoyalty();
-  const s = state.settings;
-  return (
-    <div className="space-y-3">
-      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Cấu hình chương trình</p>
-      <div className="flex items-center justify-between gap-2 text-sm">
-        <span>Tỷ lệ quy đổi</span>
-        <span className="font-semibold tabular">{formatPoints(s.earnRate)}đ = 1 điểm</span>
-      </div>
-      <div>
-        <p className="mb-1 text-sm">Ngưỡng hạng (điểm tích luỹ 12 tháng)</p>
-        <ul className="grid grid-cols-2 gap-1.5 text-xs">
-          {tiersFor(s.tierThresholds).map((t) => (
-            <li key={t.id} className="flex items-center justify-between rounded-lg bg-muted px-2 py-1.5">
-              <span>{tierLabel(t.id)}</span>
-              <span className="whitespace-nowrap font-semibold tabular">{t.minPoints === 0 ? "Mặc định" : `≥ ${formatPoints(t.minPoints)}`}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-1 text-[10px] text-muted-foreground">
-          {s.pendingTierThresholds ? "Có ngưỡng mới chờ kỳ xét hạng · " : ""}Chỉnh tại trang Quản trị
-        </p>
       </div>
     </div>
   );
@@ -144,6 +114,20 @@ export function ExceptionControls() {
         checked={s.simulateConfigError}
         onChange={(v) => actions.updateSettings({ simulateConfigError: v })}
       />
+      <ToggleRow
+        icon={<ServerCrash className="size-4 text-destructive" />}
+        label="Lần chạy tác vụ tới: dừng giữa chừng"
+        hint="chạy lại không xử lý trùng"
+        checked={s.simulateJobError}
+        onChange={(v) => actions.updateSettings({ simulateJobError: v })}
+      />
+      <ToggleRow
+        icon={<CloudOff className="size-4 text-destructive" />}
+        label="Thông báo tới: gửi thất bại"
+        hint="giao dịch vẫn hoàn tất"
+        checked={s.simulateNotifyError}
+        onChange={(v) => actions.updateSettings({ simulateNotifyError: v })}
+      />
     </div>
   );
 }
@@ -162,9 +146,6 @@ export function DemoControls() {
   return (
     <div className="space-y-4 rounded-3xl border border-border bg-card p-4 shadow-soft">
       <CustomerPicker />
-      <div className="border-t border-border pt-4">
-        <ProgramSettings />
-      </div>
       <div className="border-t border-border pt-4">
         <ExceptionControls />
       </div>
@@ -199,25 +180,56 @@ function ToggleRow({
 }
 
 export function SystemLog() {
-  const { state } = useLoyalty();
+  const { state, actions } = useLoyalty();
   const color = {
     info: "text-muted-foreground",
     success: "text-success",
     warn: "text-warning-foreground",
     error: "text-destructive",
   };
+  const failed = state.notifications.filter((n) => n.delivery === "failed");
   return (
-    <div className="rounded-3xl border border-border bg-card p-4 shadow-soft">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Nhật ký hệ thống</p>
-      <div className="max-h-60 space-y-1.5 overflow-y-auto font-mono text-[11px] leading-relaxed">
-        {state.log.length === 0 && <p className="text-muted-foreground">Chưa có giao dịch.</p>}
-        {state.log.map((l) => (
-          <div key={l.id} className="flex gap-2">
-            <span className="shrink-0 text-muted-foreground">{formatTime(l.at)}</span>
-            <span className={cn("size-1.5 shrink-0 self-center rounded-full bg-current", color[l.level])} />
-            <span>{l.message.replace(/\s*\((?:UC|BR|FR|NFR|AF|EF)-\d+[^)]*\)/g, "")}</span>
-          </div>
-        ))}
+    <div className="space-y-4">
+      {failed.length > 0 && (
+        <div className="rounded-3xl border border-destructive/30 bg-destructive/5 p-4">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Thông báo gửi thất bại</p>
+          <ul className="space-y-2 text-sm">
+            {failed.map((n) => (
+              <li key={n.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{n.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {state.customers.find((c) => c.id === n.customerId)?.name ?? "—"} · {n.channel === "push" ? "Thông báo app" : "SMS"} · đã thử {n.attempts} lần
+                  </span>
+                </span>
+                <Button size="sm" variant="outline" onClick={() => actions.resendNotification(n.id)}>
+                  <RefreshCcw /> Gửi lại
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="rounded-3xl border border-border bg-card p-4 shadow-soft">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Nhật ký hệ thống</p>
+        <div className="max-h-[480px] space-y-2 overflow-y-auto text-xs leading-relaxed">
+          {state.log.length === 0 && <p className="text-muted-foreground">Chưa có giao dịch.</p>}
+          {state.log.map((l) => (
+            <div key={l.id} className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-2">
+              <span className="whitespace-nowrap tabular text-muted-foreground">{formatDateTime(l.at)}</span>
+              <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full bg-current", color[l.level])} />
+              <span className="min-w-0">
+                <span className="font-semibold">{l.ref}</span>
+                {l.actor ? <span className="text-muted-foreground"> · {l.actor}</span> : null} — {l.message}
+                {l.before !== undefined && (
+                  <span className="block text-muted-foreground">
+                    Trước: {l.before} → Sau: {l.after}
+                  </span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

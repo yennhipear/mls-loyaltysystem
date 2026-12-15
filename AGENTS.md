@@ -15,9 +15,14 @@
 - `useLoyalty` hydrates from the store's initial seed snapshot (`getServerSnapshot`) — lazy route chunks hydrate after localStorage loads, so reading live state during hydration causes mismatches.
 - Each actor has its own page (`/app` customer, `/pos` cashier, `/admin` back-office) and `/` selects a role; `LoyaltyProvider` wraps the root `<Outlet />` and the store syncs across tabs via the `storage` event — so pages opened side by side show cross-actor flows live.
 - Admin uses persistent mounted tab panels and a nested offer-kind selector — switching views must not discard unsaved configuration drafts.
-- Program config (earn rate, tier thresholds) lives in `settings` with a `configVersion` that every save bumps; saves pass the version they started from and are rejected on mismatch — this is how concurrent Admin edits (UC-08 EF-03) are detected across tabs.
+- Program config (earn rate, rank rules, minimum order value) lives in `settings` with a `configVersion` that every save bumps; saves pass the version they started from and are rejected on mismatch; offers carry their own `version` for the same check — this is how concurrent Admin edits are detected across tabs.
+- Rank rules and minimum order value are saved as `pending*` and only swapped in by the cycle-close job; the earn rate applies at once — the BRD separates the two timings.
 - Bump `STORAGE_KEY` in `store.tsx` whenever the seed or data model changes, so browsers don't load incompatible demo data.
-- Admin read-only transaction and expiry views live in separate panels; the expiry schedule is not a remaining-point ledger or an expiry processor, so never present original earnings as unspent expiring points.
+- Wallet points live in `buckets` (one per customer per earning month, plus `legacy`); every credit/debit goes through the engine's `credit`/`debit` helpers so `customer.balance` always equals bucket remainders minus `debt` — never edit `balance` directly.
+- `customer.tier` is derived (`currentTier` = max of `retainedTier` and this cycle's progress) and is re-derived after every purchase, return and cycle close; `retainedTier` changes only in the cycle-close job.
+- Scheduler work (hold release, cycle close, bucket expiry, reminders) is the pure `runScheduledJobs`, each step idempotent via per-record markers; the prototype triggers it from the Admin demo clock (`settings.clockOffsetMs`). Store actions pass `demoNow(state)` and screens use `useNow()` — never `new Date()` for rule checks.
+- A scanned offer is only held (`hold`) for an invoice and becomes `used` in `finalizeInvoiceOffers` at payment; the no-purchase voucher pickup is the separate `redeemVoucherGift` and never creates an invoice.
+- Seed data is produced by replaying sales, claims and returns through the engine, so demo numbers always satisfy the rules; change the replay, not the resulting totals.
 - POS catalog categories live on seeded products; category and sort controls are presentation-only, with best-selling order derived from net invoice quantities so catalog browsing never changes cart or loyalty calculations.
 
 - POS offer dialogs and validation use the invoice member ID, never the App active ID; selecting a member syncs the demo App and changing members removes unpaid applied offers — prevents cross-customer redemption.

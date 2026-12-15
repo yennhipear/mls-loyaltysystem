@@ -664,7 +664,6 @@ export function syncQueue(state: LoyaltyState, now = new Date()): { state: Loyal
   const sales = state.queue.filter((q) => q.kind !== "return");
   const returns = state.queue.filter((q) => q.kind === "return");
   for (const q of sales) {
-    if (q.kind === "return") continue;
     next = applyPurchase(next, { customerId: q.customerId, invoiceId: q.invoiceId, amount: q.amount, ...(q.discount ? { discount: q.discount } : {}), delayed: true, occurredAt: q.createdAt, rate: q.rate }, now).state;
   }
   for (const q of returns) {

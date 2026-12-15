@@ -37,7 +37,7 @@ describe("demo store shared across tabs", () => {
     store.actions.recordSale({ invoiceId: "POS-VY", customerId: "c1", lines: [{ productId: "p1", name: "Sữa rửa mặt dịu nhẹ", price: 165000, qty: 1 }], discount: 0 });
     store.actions.purchase({ customerId: "c1", invoiceId: "POS-VY", amount: 165000 });
     expect(store.get().invoices.find((i) => i.id === "POS-VY")?.customerId).toBe("c1");
-    expect(store.get().customers.find((c) => c.id === "c1")!.balance).toBe(vyBefore + 16);
+    expect(store.get().customers.find((c) => c.id === "c1")!.balance).toBe(vyBefore + 165);
     expect(store.get().customers.find((c) => c.id === "c2")!.balance).toBe(khoaBefore);
     expect(store.get().transactions.find((t) => t.invoiceId === "POS-VY")?.customerId).toBe("c1");
   });

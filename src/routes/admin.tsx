@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Gift, Hourglass, Star, Ticket, Users, Pencil, Trash2, Settings2, ScrollText, ArrowLeftRight, CalendarClock, Search, Pause, Play, Plus } from "lucide-react";
+import { Gift, Hourglass, Star, Ticket, Users, Pencil, Trash2, Settings2, ScrollText, ArrowLeftRight, CalendarClock, Search, Pause, Play, Plus, ShieldAlert } from "lucide-react";
 
 import { OfferEditor } from "@/components/admin/OfferEditor";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { TransactionsPanel } from "@/components/admin/TransactionsPanel";
 import { ExpiryPanel } from "@/components/admin/ExpiryPanel";
+import { RiskPanel } from "@/components/admin/RiskPanel";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useState } from "react";
@@ -14,8 +15,8 @@ import { PointsTierConfig } from "@/components/admin/PointsTierConfig";
 import { ExceptionControls, ResetDemoButton, SystemLog } from "@/components/demo/DemoControls";
 import { PrototypeNav } from "@/components/demo/PrototypeNav";
 import { TierBadge } from "@/components/loyalty/TierBadge";
-import { formatDate, formatPoints } from "@/lib/format";
-import { deleteBlockReason, formatDiscount, tierLabel } from "@/lib/loyalty/engine";
+import { formatDate, formatPoints, formatVND } from "@/lib/format";
+import { deleteBlockReason, effectiveCycleEnd, formatDiscount, tierLabel } from "@/lib/loyalty/engine";
 import { toast } from "sonner";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -63,7 +64,7 @@ function DeleteOfferButton({ offer }: { offer: Offer }) {
     </AlertDialog>
   );
 }
-import { useLoyalty } from "@/lib/loyalty/store";
+import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { Offer, OfferKind } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
@@ -71,7 +72,7 @@ export const Route = createFileRoute("/admin")({
   head: () => ({
     meta: [
       { title: "Quản trị — MLS Loyalty" },
-      { name: "description", content: "Trang quản trị MLS Loyalty: tỷ lệ tích điểm, ngưỡng hạng, voucher quà tặng, coupon giảm giá, thành viên và nhật ký." },
+      { name: "description", content: "Trang quản trị MLS Loyalty: tỷ lệ tích điểm, điều kiện hạng, kho ưu đãi, chốt kỳ, hết hạn điểm, rủi ro và nhật ký." },
       { property: "og:title", content: "Quản trị — MLS Loyalty" },
       { property: "og:description", content: "Theo dõi thành viên, kho voucher/coupon theo hạng áp dụng và nhật ký hệ thống Loyalty MLS." },
       { property: "og:type", content: "website" },
@@ -91,7 +92,9 @@ function AdminPage() {
   const [offerQuery, setOfferQuery] = useState("");
   const [offerStatus, setOfferStatus] = useState("all");
   const [memberQuery, setMemberQuery] = useState("");
-  const statusOf = (o: Offer) => o.status === "stopped" ? "stopped" : o.endAt && Date.parse(o.endAt) < Date.now() ? "expired" : o.stock === 0 ? "empty" : o.startAt && Date.parse(o.startAt) > Date.now() ? "upcoming" : "active";
+  const now = useNow();
+  const openFlags = state.riskFlags.filter((f) => f.status === "open").length;
+  const statusOf = (o: Offer) => o.status === "stopped" ? "stopped" : o.endAt && Date.parse(o.endAt) < now.getTime() ? "expired" : o.stock === 0 ? "empty" : o.startAt && Date.parse(o.startAt) > now.getTime() ? "upcoming" : "active";
   const statusLabels: Record<string, string> = { active: "Đang diễn ra", stopped: "Đã dừng", expired: "Hết hạn", empty: "Hết số lượng", upcoming: "Sắp diễn ra" };
   const visibleOffers = state.offers.filter(o => (offerKind === "all" || o.kind === offerKind) && (offerStatus === "all" || statusOf(o) === offerStatus) && o.name.toLocaleLowerCase("vi").includes(offerQuery.toLocaleLowerCase("vi")));
   const totalBalance = state.customers.reduce((s, c) => s + c.balance, 0);
@@ -126,16 +129,18 @@ function AdminPage() {
 
         <TooltipProvider>
         <Tabs value={adminTab} onValueChange={setAdminTab} className="min-w-0">
-          <TabsList aria-label="Quản trị chương trình" className="grid h-auto w-full grid-cols-2 gap-1 p-1 md:grid-cols-3 xl:grid-cols-6">
+          <TabsList aria-label="Quản trị chương trình" className="grid h-auto w-full grid-cols-2 gap-1 p-1 md:grid-cols-4 xl:grid-cols-7">
             <TabsTrigger value="transactions" className="gap-2 py-3"><ArrowLeftRight className="size-4 shrink-0" />Giao dịch điểm</TabsTrigger>
             <TabsTrigger value="points" className="gap-2 py-3"><Settings2 className="size-4 shrink-0" />Điểm & hạng</TabsTrigger>
             <TabsTrigger value="offers" className="gap-2 py-3"><Gift className="size-4 shrink-0" />Kho ưu đãi</TabsTrigger>
             <TabsTrigger value="members" className="gap-2 py-3"><Users className="size-4 shrink-0" />Thành viên</TabsTrigger>
-            <TabsTrigger value="expiry" className="gap-2 py-3"><CalendarClock className="size-4 shrink-0" />Hết hạn điểm</TabsTrigger>
+            <TabsTrigger value="expiry" className="gap-2 py-3"><CalendarClock className="size-4 shrink-0" />Chốt kỳ & hết hạn</TabsTrigger>
+            <TabsTrigger value="risk" className="gap-2 py-3"><ShieldAlert className="size-4 shrink-0" />Rủi ro{openFlags > 0 ? ` (${openFlags})` : ""}</TabsTrigger>
             <TabsTrigger value="logs" className="gap-2 py-3"><ScrollText className="size-4 shrink-0" />Nhật ký hệ thống</TabsTrigger>
           </TabsList>
           <TabsContent value="transactions" forceMount className="mt-6 data-[state=inactive]:hidden"><TransactionsPanel /></TabsContent>
           <TabsContent value="expiry" forceMount className="mt-6 data-[state=inactive]:hidden"><ExpiryPanel /></TabsContent>
+          <TabsContent value="risk" forceMount className="mt-6 data-[state=inactive]:hidden"><RiskPanel /></TabsContent>
           <TabsContent value="points" forceMount className="mt-6 data-[state=inactive]:hidden"><PointsTierConfig /></TabsContent>
           <TabsContent value="members" forceMount className="mt-6 data-[state=inactive]:hidden">
 
@@ -143,7 +148,7 @@ function AdminPage() {
               <h2 className="mb-3 font-display text-lg font-bold">Thành viên</h2>
               <Input aria-label="Tìm thành viên" placeholder="Tên, SĐT hoặc mã thành viên…" value={memberQuery} onChange={e => setMemberQuery(e.target.value)} className="mb-4 max-w-lg" />
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] text-sm">
+                <table className="w-full min-w-[1080px] text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr className="border-b border-border">
                       <th className="py-2 font-medium">Khách hàng</th>
@@ -151,7 +156,10 @@ function AdminPage() {
                       <th className="py-2 font-medium">Mã thành viên</th>
                       <th className="py-2 font-medium">Hạng</th>
                       <th className="py-2 text-right font-medium">Điểm khả dụng</th>
-                      <th className="py-2 text-right font-medium">Tích 12 tháng</th>
+                      <th className="py-2 font-medium">Hạng bảo lưu</th>
+                      <th className="py-2 text-right font-medium">Đơn hợp lệ kỳ này</th>
+                      <th className="py-2 text-right font-medium">Chi tiêu kỳ này</th>
+                      <th className="py-2 text-right font-medium">Kỳ kết thúc</th>
                       <th className="py-2 text-right font-medium">Ngày sinh</th>
                       <th className="py-2 text-right font-medium">Kênh · Tham gia</th>
                     </tr>
@@ -161,6 +169,7 @@ function AdminPage() {
                       <tr key={c.id}>
                         <td className="py-2.5">
                           <p className="font-medium">{c.name}</p>
+                          {c.restrictions && <p className="text-[11px] text-destructive">Đang bị hạn chế ưu đãi</p>}
                         </td>
                         <td className="py-2.5 font-mono text-xs">{c.phone}</td>
                         <td className="py-2.5 font-mono text-xs">{c.memberCode}</td>
@@ -168,7 +177,10 @@ function AdminPage() {
                           <TierBadge tier={c.tier} className="text-[9px]" />
                         </td>
                         <td className={cn("py-2.5 text-right font-semibold tabular", c.balance < 0 && "text-destructive")}>{formatPoints(c.balance)}</td>
-                        <td className="py-2.5 text-right tabular text-muted-foreground">{formatPoints(c.earned12m)}</td>
+                        <td className="py-2.5 text-xs text-muted-foreground">{tierLabel(c.retainedTier)}</td>
+                        <td className="py-2.5 text-right tabular">{c.cycleOrders}</td>
+                        <td className={cn("py-2.5 text-right tabular", c.cycleSpend < 0 && "text-destructive")}>{formatVND(c.cycleSpend)}</td>
+                        <td className="py-2.5 text-right text-xs tabular text-muted-foreground">{formatDate(effectiveCycleEnd(c, now).toISOString())}</td>
                         <td className="py-2.5 text-right text-xs text-muted-foreground">{c.birthday ? formatDate(`${c.birthday}T12:00:00+07:00`) : "—"}</td>
                         <td className="py-2.5 text-right text-xs text-muted-foreground">
                           {CHANNEL[c.channel ?? "seed"]} · {formatDate(c.joinedAt)}
@@ -219,7 +231,7 @@ function AdminPage() {
                           <span className="font-medium">{o.name}</span>
                         </td>
                         <td className="py-2.5 text-xs">{o.kind === "voucher" ? "Voucher quà tặng" : o.occasion === "birthday" ? "Coupon sinh nhật" : "Coupon giảm giá"}</td>
-                        <td className="py-2.5 text-xs tabular">{o.kind === "voucher" ? `${formatPoints(o.cost ?? 0)} điểm` : o.discount && formatDiscount(o.discount)}</td>
+                        <td className="py-2.5 text-xs tabular">{o.kind === "voucher" ? `${formatPoints(o.cost ?? 0)} điểm` : o.discount && formatDiscount(o.discount)}{o.minOrder ? <span className="block text-muted-foreground">Đơn từ {formatVND(o.minOrder)}</span> : null}</td>
                         <td className="py-2.5 text-xs text-muted-foreground">{o.tiers.length === 4 ? "Tất cả hạng" : o.tiers.map(tierLabel).join(", ")}</td>
                         <td className="py-2.5 text-xs text-muted-foreground">
                           {o.occasion === "birthday" ? "Tháng sinh của khách" : o.startAt && o.endAt ? `${formatDate(o.startAt)} – ${formatDate(o.endAt)}` : "—"}
@@ -234,7 +246,19 @@ function AdminPage() {
                         <td className="py-2.5 text-right">
                            <div className="grid grid-cols-[36px_36px_36px] items-center justify-end gap-1">
                             <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="size-9" aria-label={`Sửa ${o.name}`} onClick={() => setEditor({ kind: o.kind, offer: o, key: Date.now() })}><Pencil className="size-4" /></Button></TooltipTrigger><TooltipContent>Sửa {o.name}</TooltipContent></Tooltip>
-                             <Tooltip><TooltipTrigger asChild><Button size="icon" variant="ghost" className="size-9" aria-label={`${o.status === "active" ? "Dừng" : "Tiếp tục"} ${o.name}`} onClick={() => { actions.setOfferStatus(o.id, o.status === "active" ? "stopped" : "active"); toast.success(o.status === "active" ? "Đã dừng ưu đãi" : "Đã tiếp tục ưu đãi"); }}>{o.status === "active" ? <Pause className="size-4" /> : <Play className="size-4" />}</Button></TooltipTrigger><TooltipContent>{o.status === "active" ? "Dừng" : "Tiếp tục"}</TooltipContent></Tooltip>
+                             <AlertDialog>
+                               <AlertDialogTrigger asChild><Button size="icon" variant="ghost" className="size-9" aria-label={`${o.status === "active" ? "Dừng" : "Tiếp tục"} ${o.name}`} title={o.status === "active" ? "Dừng" : "Tiếp tục"}>{o.status === "active" ? <Pause className="size-4" /> : <Play className="size-4" />}</Button></AlertDialogTrigger>
+                               <AlertDialogContent>
+                                 <AlertDialogHeader>
+                                   <AlertDialogTitle>{o.status === "active" ? "Dừng" : "Tiếp tục"} “{o.name}”?</AlertDialogTitle>
+                                   <AlertDialogDescription>{o.status === "active" ? "Khách sẽ không nhận thêm được ưu đãi này. Ưu đãi khách đã nhận trước đó vẫn dùng được đến hết hạn." : "Ưu đãi sẽ hiển thị lại trên app cho các hạng áp dụng."}</AlertDialogDescription>
+                                 </AlertDialogHeader>
+                                 <AlertDialogFooter>
+                                   <AlertDialogCancel>Huỷ</AlertDialogCancel>
+                                   <AlertDialogAction onClick={() => { actions.setOfferStatus(o.id, o.status === "active" ? "stopped" : "active"); toast.success(o.status === "active" ? "Đã dừng ưu đãi" : "Đã tiếp tục ưu đãi"); }}>Xác nhận</AlertDialogAction>
+                                 </AlertDialogFooter>
+                               </AlertDialogContent>
+                             </AlertDialog>
                             <DeleteOfferButton offer={o} />
                           </div>
                         </td>

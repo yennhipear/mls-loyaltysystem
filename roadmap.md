@@ -1,4 +1,17 @@
-# Roadmap — BRD v2.0 (UC-01, UC-02, UC-03)
+# Roadmap
+
+## Cập nhật theo BRD 4.0 (kế hoạch duyệt 15/12/2026)
+- [x] Đợt 1 — 1.000đ = 1 điểm sau coupon, không cộng trùng, giữ tỷ lệ lúc POS ghi nhận, rổ điểm theo tháng (FIFO)
+- [x] Đợt 2 — Hạng theo số đơn và chi tiêu trong kỳ 6 tháng, hạng bảo lưu, cấu hình áp dụng từ kỳ kế tiếp
+- [x] Đợt 3 — Trả hàng: tiền hoàn làm tròn xuống, công thức điểm mới, trừ FIFO, giảm tiến trình, thu hồi hạng ngay
+- [x] Đợt 4 — Giữ mã đến khi thanh toán, nút “Đổi quà bằng voucher”, kiểm tra hạng khi dùng, điều kiện coupon, xem trước/xác nhận ở Quản trị, ba mục ưu đãi
+- [x] Đợt 5 — Chốt kỳ, hết hạn rổ điểm, nhắc nhở, khởi tạo khách hiện có (mô phỏng bằng đồng hồ demo)
+- [x] Đợt 6 — Cờ rủi ro và xử lý của Quản trị, nhật ký có người thực hiện và giá trị trước/sau
+- [x] Đợt 7 — Lịch sử đơn hàng, nhóm “Trừ điểm”, đồng ý chính sách dữ liệu, giới hạn OTP, cài đặt thông báo theo loại
+- [ ] Để sau theo yêu cầu: BR-38 (điều chỉnh điểm thủ công, duyệt bởi người thứ hai) — chờ bạn yêu cầu
+- [ ] Đợt 8 — đăng nhập thật, SMS OTP, dữ liệu dùng chung nhiều thiết bị, lịch chạy tự động — cần kế hoạch riêng với Lovable Cloud
+
+## Lịch sử — BRD v2.0 (UC-01, UC-02, UC-03)
 
 - [x] Engine, types, seed, store for new BRD
 - [x] Tests updated to new rules

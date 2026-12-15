@@ -1,17 +1,15 @@
 import { AlertTriangle, Gift, QrCode, Ticket, Wallet } from "lucide-react";
 
-import { MemberCard } from "@/components/app/MemberCard";
+import { MemberCard, TierProgressCard } from "@/components/app/MemberCard";
 import { FauxQr } from "@/components/app/PhoneSheet";
-import { isBirthdayMonth } from "@/lib/loyalty/engine";
-import { useActiveCustomer, useLoyalty } from "@/lib/loyalty/store";
+import { isBirthdayMonth, myOfferState } from "@/lib/loyalty/engine";
+import { useActiveCustomer, useLoyalty, useNow } from "@/lib/loyalty/store";
 
 export function HomeScreen({ go }: { go: (tab: "offers" | "mine" | "points") => void }) {
   const { state } = useLoyalty();
   const customer = useActiveCustomer();
-  const now = Date.now();
-  const unused = state.customerOffers.filter(
-    (o) => o.customerId === customer.id && o.status === "unused" && new Date(o.expiresAt).getTime() >= now,
-  ).length;
+  const now = useNow();
+  const unused = state.customerOffers.filter((o) => o.customerId === customer.id && ["unused", "needs_tier"].includes(myOfferState(o, customer, now))).length;
   const firstName = customer.name.split(" ").slice(-1)[0];
 
   return (
@@ -23,6 +21,8 @@ export function HomeScreen({ go }: { go: (tab: "offers" | "mine" | "points") => 
 
       <MemberCard customer={customer} compact />
 
+      <TierProgressCard customer={customer} />
+
       {customer.balance < 0 && (
         <div className="flex gap-2 rounded-2xl border border-destructive/30 bg-destructive/10 p-3 text-xs">
           <AlertTriangle className="size-4 shrink-0 text-destructive" />
@@ -30,7 +30,7 @@ export function HomeScreen({ go }: { go: (tab: "offers" | "mine" | "points") => 
         </div>
       )}
 
-      {isBirthdayMonth(customer, new Date()) && (
+      {isBirthdayMonth(customer, now) && (
         <button onClick={() => go("offers")} className="flex w-full items-center gap-3 rounded-2xl card-gold p-4 text-left shadow-soft">
           <span className="text-3xl">🎂</span>
           <span>
@@ -57,7 +57,7 @@ export function HomeScreen({ go }: { go: (tab: "offers" | "mine" | "points") => 
         {[
           { icon: Gift, label: "Ưu đãi", onClick: () => go("offers") },
           { icon: Ticket, label: `Của tôi (${unused})`, onClick: () => go("mine") },
-          { icon: Wallet, label: "Lịch sử điểm", onClick: () => go("points") },
+          { icon: Wallet, label: "Điểm & đơn hàng", onClick: () => go("points") },
         ].map((a) => (
           <button
             key={a.label}
