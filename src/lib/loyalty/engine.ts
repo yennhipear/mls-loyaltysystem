@@ -263,6 +263,30 @@ export function customerBuckets(state: LoyaltyState, customerId: string): PointB
   return state.buckets.filter((b) => b.customerId === customerId).sort(bucketOrder);
 }
 
+/**
+ * Soonest expiring point group for the App's single-line expiry notice.
+ * Buckets expiring in the same Vietnam month (including legacy points) are merged together.
+ */
+export function nextExpiringBucket(state: LoyaltyState, customerId: string, now = new Date()): { points: number; expiresAt: string } | null {
+  const live = state.buckets.filter((b) => b.customerId === customerId && !b.sweptAt && b.remaining > 0 && new Date(b.expiresAt).getTime() >= now.getTime());
+  if (live.length === 0) return null;
+  let soonestKey = "";
+  let soonestAt = "";
+  let soonestMs = Infinity;
+  const totals = new Map<string, number>();
+  for (const b of live) {
+    const dt = new Date(b.expiresAt);
+    const key = monthKey(dt);
+    totals.set(key, (totals.get(key) ?? 0) + b.remaining);
+    if (dt.getTime() < soonestMs) {
+      soonestMs = dt.getTime();
+      soonestKey = key;
+      soonestAt = b.expiresAt;
+    }
+  }
+  return { points: totals.get(soonestKey) ?? 0, expiresAt: soonestAt };
+}
+
 const isLive = (b: PointBucket, now: Date) => !b.sweptAt && new Date(b.expiresAt).getTime() >= now.getTime();
 
 /** BR-34 — points past their expiry can't be spent even before the expiry job has run */

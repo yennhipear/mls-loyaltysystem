@@ -16,6 +16,7 @@ import {
   initializeProgram,
   listOffers,
   myOfferState,
+  nextExpiringBucket,
   offerAvailability,
   pointHistory,
   queuePurchase,
@@ -132,6 +133,18 @@ describe("Monthly point buckets", () => {
     const dec1 = at("2026-12-01T08:00:00");
     expect(spendableBalance(s, "c1", NOW)).toBe(6060);
     expect(spendableBalance(s, "c1", dec1)).toBe(5160);
+  });
+
+  it("nextExpiringBucket returns only the soonest expiry group and merges legacy points with the same expiry month", () => {
+    const s = seed();
+    const legacy = s.buckets.find((b) => b.customerId === "c2" && b.month === "legacy")!;
+    const sameMonth = { id: "bk_c2_same", customerId: "c2", month: "2026-06", earned: 500, remaining: 500, expiresAt: legacy.expiresAt };
+    const merged = { ...s, buckets: [...s.buckets, sameMonth] };
+    expect(nextExpiringBucket(merged, "c2", NOW)).toEqual({ points: 12500, expiresAt: legacy.expiresAt });
+    // A bucket expiring earlier than legacy wins
+    const earlierExp = bucketExpiry("2025-12").toISOString();
+    const withEarlier = { ...merged, buckets: [...merged.buckets, { id: "bk_c2_early", customerId: "c2", month: "2025-12", earned: 899, remaining: 899, expiresAt: earlierExp }] };
+    expect(nextExpiringBucket(withEarlier, "c2", NOW)).toEqual({ points: 899, expiresAt: earlierExp });
   });
 
   it("UC-12: the expiry job removes only what is left, keeps the rank, and does nothing when run again", () => {

@@ -4,7 +4,7 @@ import { ArrowRight, Sprout } from "lucide-react";
 import { MemberCard } from "@/components/app/MemberCard";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
-import { bucketLabel, customerBuckets, daysUntilVN, pointHistory, type HistoryFilter } from "@/lib/loyalty/engine";
+import { nextExpiringBucket, pointHistory, type HistoryFilter } from "@/lib/loyalty/engine";
 import { useActiveCustomer, useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { PointTxType } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,7 @@ export function RewardsScreen({ onRedeem }: { onRedeem: () => void }) {
   const filtered = pointHistory(state, customer.id, filter);
   const txs = filtered.slice(0, shown);
   const pending = state.queue.filter((q) => q.customerId === customer.id && q.kind !== "return");
-  const buckets = customerBuckets(state, customer.id).filter((b) => !b.sweptAt && b.remaining > 0);
+  const nextExpiry = nextExpiringBucket(state, customer.id, now);
 
   return (
     <div className="space-y-4 p-4">
@@ -40,26 +40,10 @@ export function RewardsScreen({ onRedeem }: { onRedeem: () => void }) {
         </div>
       )}
 
-      {buckets.length > 0 && (
-        <section aria-label="Hạn dùng điểm" className="rounded-2xl border border-border bg-card p-3 shadow-soft">
-          <h3 className="font-display text-sm font-bold">Hạn dùng điểm</h3>
-          <p className="text-xs text-muted-foreground">Điểm tích trong một tháng hết hạn cùng lúc; khi đổi quà, điểm sắp hết hạn được dùng trước.</p>
-          <ul className="mt-2 space-y-1 text-sm">
-            {buckets.map((b) => {
-              const days = daysUntilVN(now, new Date(b.expiresAt));
-              return (
-                <li key={b.id} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate">
-                    {bucketLabel(b)} <span className="text-xs text-muted-foreground">· hết hạn {formatDate(b.expiresAt)}</span>
-                  </span>
-                  <span className={cn("shrink-0 font-medium tabular", days <= 30 && "text-accent-foreground")}>
-                    {formatPoints(b.remaining)}
-                    {days <= 30 ? ` · còn ${Math.max(0, days)} ngày` : ""}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+      {nextExpiry && (
+        <section aria-label="Hạn dùng điểm" className="rounded-2xl border border-border bg-card px-3.5 py-2.5 text-sm text-muted-foreground shadow-soft">
+          <span className="font-semibold tabular text-foreground">{formatPoints(nextExpiry.points)} điểm</span> sẽ hết hạn vào{" "}
+          <span className="font-semibold tabular text-foreground">{formatDate(nextExpiry.expiresAt)}</span>
         </section>
       )}
 
