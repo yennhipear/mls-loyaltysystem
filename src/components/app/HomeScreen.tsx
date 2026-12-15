@@ -1,22 +1,30 @@
-import { AlertTriangle, Gift, QrCode, Ticket, Wallet } from "lucide-react";
+import { AlertTriangle, ChevronRight, Gift, QrCode, Ticket, Wallet } from "lucide-react";
 
 import { TierProgressCard } from "@/components/app/MemberCard";
 import { FauxQr } from "@/components/app/PhoneSheet";
-import { isBirthdayMonth, myOfferState } from "@/lib/loyalty/engine";
+import { formatDiscount, isBirthdayMonth, isVipOnly, listOffers, myOfferState } from "@/lib/loyalty/engine";
+import { formatPoints } from "@/lib/format";
 import { useActiveCustomer, useLoyalty, useNow } from "@/lib/loyalty/store";
+import type { Offer } from "@/lib/loyalty/types";
+import { cn } from "@/lib/utils";
 
+/** Home: greeting with the full name, rank-maintenance card, member code, quick actions and a shortlist of offers. */
 export function HomeScreen({ go, onOrderHistory }: { go: (tab: "offers" | "mine" | "points") => void; onOrderHistory: () => void }) {
   const { state } = useLoyalty();
   const customer = useActiveCustomer();
   const now = useNow();
   const unused = state.customerOffers.filter((o) => o.customerId === customer.id && ["unused", "needs_tier"].includes(myOfferState(o, customer, now))).length;
-  const firstName = customer.name.split(" ").slice(-1)[0];
+
+  // Two offers the customer can act on right now — redeemable ones first
+  const picks = listOffers(state, customer, "all", now)
+    .sort((a, b) => Number(b.availability === "available") - Number(a.availability === "available"))
+    .slice(0, 2);
 
   return (
     <div className="space-y-4 p-4">
       <div>
         <p className="text-sm text-muted-foreground">Xin chào,</p>
-        <h2 className="font-display text-2xl font-extrabold">{firstName} 🌿</h2>
+        <h2 className="font-display text-2xl font-extrabold leading-tight">{customer.name} 🌿</h2>
       </div>
 
       <TierProgressCard customer={customer} onDetails={onOrderHistory} />
@@ -70,6 +78,36 @@ export function HomeScreen({ go, onOrderHistory }: { go: (tab: "offers" | "mine"
         ))}
       </div>
 
+      {picks.length > 0 && (
+        <section aria-label="Ưu đãi dành cho bạn" className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <h3 className="font-display text-sm font-bold">Ưu đãi dành cho bạn</h3>
+            <button onClick={() => go("offers")} className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary">
+              Xem tất cả <ChevronRight className="size-3.5" />
+            </button>
+          </div>
+          {picks.map(({ offer }) => (
+            <button
+              key={offer.id}
+              onClick={() => go("offers")}
+              className="flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-2.5 text-left shadow-soft transition hover:-translate-y-0.5"
+            >
+              <span className={cn("grid size-11 shrink-0 place-items-center rounded-xl text-2xl", offerTone(offer))}>{offer.emoji}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{offer.name}</span>
+                <span className="block text-xs tabular text-muted-foreground">
+                  {offer.kind === "voucher" ? `${formatPoints(offer.cost ?? 0)} điểm` : formatDiscount(offer.discount!)}
+                </span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </button>
+          ))}
+        </section>
+      )}
     </div>
   );
+}
+
+function offerTone(offer: Offer) {
+  return isVipOnly(offer) ? "card-vip" : offer.kind === "voucher" ? "bg-accent/30" : "bg-secondary";
 }
