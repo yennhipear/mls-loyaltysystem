@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
   ArrowLeftRight,
+  BarChart3,
   CalendarClock,
   Gift,
   Hourglass,
@@ -19,6 +20,7 @@ import { LogsPanel } from "@/components/admin/LogsPanel";
 import { MembersPanel } from "@/components/admin/MembersPanel";
 import { OffersPanel } from "@/components/admin/OffersPanel";
 import { PointsTierConfig } from "@/components/admin/PointsTierConfig";
+import { RevenuePanel } from "@/components/admin/RevenuePanel";
 import { RiskPanel } from "@/components/admin/RiskPanel";
 import { TransactionsPanel } from "@/components/admin/TransactionsPanel";
 import { ExceptionControls, ResetDemoButton } from "@/components/demo/DemoControls";
@@ -37,7 +39,7 @@ export const Route = createFileRoute("/admin")({
       {
         name: "description",
         content:
-          "Trang quản trị MLS Loyalty: tỷ lệ tích điểm, điều kiện hạng, kho ưu đãi, chốt kỳ, hết hạn điểm, rủi ro và nhật ký.",
+          "Trang quản trị MLS Loyalty: doanh thu, sản phẩm, tỷ lệ tích điểm, điều kiện hạng, kho ưu đãi, chốt kỳ, hết hạn điểm, rủi ro và nhật ký.",
       },
       { property: "og:title", content: "Quản trị — MLS Loyalty" },
       {
@@ -56,6 +58,7 @@ const pct = (part: number, whole: number) =>
   whole === 0 ? "0%" : `${Math.round((part / whole) * 100)}%`;
 
 const TABS: { value: string; label: string; icon: LucideIcon }[] = [
+  { value: "revenue", label: "Doanh thu", icon: BarChart3 },
   { value: "transactions", label: "Giao dịch điểm", icon: ArrowLeftRight },
   { value: "members", label: "Thành viên", icon: Users },
   { value: "offers", label: "Kho ưu đãi", icon: Gift },
@@ -68,7 +71,7 @@ const TABS: { value: string; label: string; icon: LucideIcon }[] = [
 function AdminPage() {
   const { state } = useLoyalty();
   const now = useNow();
-  const [adminTab, setAdminTab] = useState("transactions");
+  const [adminTab, setAdminTab] = useState("revenue");
   const openFlags = state.riskFlags.filter((f) => f.status === "open").length;
   const cycle = cycleById(state.settings.currentCycleId);
   const members = state.customers.length;
@@ -166,16 +169,19 @@ function AdminPage() {
           <Tabs value={adminTab} onValueChange={setAdminTab} className="min-w-0">
             <TabsList
               aria-label="Quản trị chương trình"
-              className="grid h-auto w-full grid-cols-2 gap-1 p-1 md:grid-cols-4 xl:grid-cols-7"
+              className="grid h-auto w-full grid-cols-2 gap-1 p-1 md:grid-cols-4 xl:grid-cols-8"
             >
               {TABS.map((t) => (
-                <TabsTrigger key={t.value} value={t.value} className="gap-2 py-3">
+                <TabsTrigger key={t.value} value={t.value} className="gap-1.5 px-2 py-3">
                   <t.icon className="size-4 shrink-0" />
                   {t.label}
                   {t.value === "risk" && openFlags > 0 ? ` (${openFlags})` : ""}
                 </TabsTrigger>
               ))}
             </TabsList>
+            <TabsContent value="revenue" forceMount className={panel}>
+              <RevenuePanel />
+            </TabsContent>
             <TabsContent value="transactions" forceMount className={panel}>
               <TransactionsPanel />
             </TabsContent>

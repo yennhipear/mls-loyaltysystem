@@ -8,10 +8,19 @@ import {
   PanelHeader,
   Pill,
   SearchField,
+  SortTh,
   Toolbar,
   type Tone,
 } from "@/components/admin/AdminParts";
-import { PERIOD_LABELS, inPeriod, paginate, textMatch, type Period } from "@/lib/admin/views";
+import {
+  PERIOD_LABELS,
+  inPeriod,
+  paginate,
+  sortByDate,
+  textMatch,
+  type DateSort,
+  type Period,
+} from "@/lib/admin/views";
 import { formatDateTime, formatPoints } from "@/lib/format";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { PointTxType } from "@/lib/loyalty/types";
@@ -50,6 +59,7 @@ export function TransactionsPanel() {
   const [type, setType] = useState<"all" | PointTxType>("all");
   const [period, setPeriod] = useState<Period>("all");
   const [sort, setSort] = useState<SortKey>("newest");
+  const [dateSort, setDateSort] = useState<DateSort | null>(null);
   const [page, setPage] = useState(1);
 
   const newestFirst = [...state.transactions].sort(
@@ -78,8 +88,10 @@ export function TransactionsPanel() {
 
   const added = history.reduce((s, { tx }) => s + Math.max(0, tx.points), 0);
   const removed = history.reduce((s, { tx }) => s + Math.min(0, tx.points), 0);
-  const view = paginate(history, page, PAGE_SIZE);
-  const active = !!query || type !== "all" || period !== "all" || sort !== "newest";
+  const sorted = dateSort ? sortByDate(history, (r) => r.tx.createdAt, dateSort.dir) : history;
+  const view = paginate(sorted, page, PAGE_SIZE);
+  const active =
+    !!query || type !== "all" || period !== "all" || sort !== "newest" || dateSort !== null;
   const set =
     <T,>(fn: (v: T) => void) =>
     (v: T) => {
@@ -101,6 +113,7 @@ export function TransactionsPanel() {
           setType("all");
           setPeriod("all");
           setSort("newest");
+          setDateSort(null);
           setPage(1);
         }}
       >
@@ -122,7 +135,16 @@ export function TransactionsPanel() {
           onChange={set(setPeriod)}
           options={PERIOD_OPTIONS}
         />
-        <FilterSelect label="Sắp xếp" value={sort} onChange={set(setSort)} options={SORT_OPTIONS} />
+        <FilterSelect
+          label="Sắp xếp"
+          value={sort}
+          onChange={(v) => {
+            setSort(v);
+            setDateSort(null);
+            setPage(1);
+          }}
+          options={SORT_OPTIONS}
+        />
       </Toolbar>
       <dl className="grid grid-cols-3 gap-3 text-sm" aria-label="Tổng theo bộ lọc">
         {(
@@ -142,7 +164,7 @@ export function TransactionsPanel() {
         <table className="admin-table min-w-[900px]">
           <thead>
             <tr>
-              <th>Thời gian</th>
+              <SortTh label="Thời gian" sortKey="time" sort={dateSort} onSort={set(setDateSort)} />
               <th>Thành viên</th>
               <th>Loại</th>
               <th>Nội dung</th>

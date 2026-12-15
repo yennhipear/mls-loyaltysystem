@@ -12,6 +12,7 @@ import {
   TIER_FILTER,
   Toolbar,
   type Tone,
+  SortTh,
 } from "@/components/admin/AdminParts";
 import { OfferEditor } from "@/components/admin/OfferEditor";
 import {
@@ -34,6 +35,8 @@ import {
   paginate,
   textMatch,
   type OfferStatus,
+  sortByDate,
+  type DateSort,
 } from "@/lib/admin/views";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
 import { TIERS, deleteBlockReason, formatDiscount, tierName } from "@/lib/loyalty/engine";
@@ -93,6 +96,7 @@ export function OffersPanel() {
   const [tier, setTier] = useState<"all" | TierId>("all");
   const [occasion, setOccasion] = useState<(typeof OCCASION_OPTIONS)[number][0]>("all");
   const [sort, setSort] = useState<SortKey>("default");
+  const [dateSort, setDateSort] = useState<DateSort | null>(null);
   const [page, setPage] = useState(1);
 
   const issued = new Map<string, { total: number; used: number }>();
@@ -120,9 +124,14 @@ export function OffersPanel() {
   if (sort === "stock") rows.sort((a, b) => (a.stock ?? Infinity) - (b.stock ?? Infinity));
   if (sort === "issued") rows.sort((a, b) => issuedOf(b).total - issuedOf(a).total);
   if (sort === "name") rows.sort((a, b) => a.name.localeCompare(b.name, "vi"));
-  const view = paginate(rows, page, PAGE_SIZE);
+  const sorted = dateSort
+    ? sortByDate(rows, (o) => (dateSort.key === "start" ? o.startAt : o.endAt), dateSort.dir)
+    : rows;
+  const view = paginate(sorted, page, PAGE_SIZE);
   const active =
-    !!query || status !== "all" || tier !== "all" || occasion !== "all" || sort !== "default";
+    !!query || status !== "all" || tier !== "all" || occasion !== "all" ||
+    sort !== "default" ||
+    dateSort !== null;
   const set =
     <T,>(fn: (v: T) => void) =>
     (v: T) => {
@@ -177,6 +186,7 @@ export function OffersPanel() {
           setTier("all");
           setOccasion("all");
           setSort("default");
+          setDateSort(null);
           setPage(1);
         }}
       >
@@ -204,7 +214,16 @@ export function OffersPanel() {
           onChange={set(setOccasion)}
           options={OCCASION_OPTIONS}
         />
-        <FilterSelect label="Sắp xếp" value={sort} onChange={set(setSort)} options={SORT_OPTIONS} />
+        <FilterSelect
+          label="Sắp xếp"
+          value={sort}
+          onChange={(v) => {
+            setSort(v);
+            setDateSort(null);
+            setPage(1);
+          }}
+          options={SORT_OPTIONS}
+        />
       </Toolbar>
 
       <div className="admin-table-wrap">
@@ -215,8 +234,14 @@ export function OffersPanel() {
               <th>Loại</th>
               <th>Giá trị & điều kiện</th>
               <th>Hạng áp dụng</th>
-              <th>Bắt đầu</th>
-              <th>Kết thúc</th>
+              <SortTh label="Bắt đầu" sortKey="start" sort={dateSort} onSort={set(setDateSort)} />
+              <SortTh
+                label="Kết thúc"
+                sortKey="end"
+                first="asc"
+                sort={dateSort}
+                onSort={set(setDateSort)}
+              />
               <th className="text-right">Đã phát</th>
               <th className="text-right">Còn lại</th>
               <th>Trạng thái</th>

@@ -3,8 +3,8 @@ import { CalendarClock, FastForward, Play, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { EmptyRow, FilterSelect, Pager, Pill, SearchField, Toolbar, type Tone } from "@/components/admin/AdminParts";
-import { BUCKET_STATUS_LABELS, bucketStatus, paginate, textMatch, type BucketStatus } from "@/lib/admin/views";
+import { EmptyRow, FilterSelect, Pager, Pill, SearchField, SortTh, Toolbar, type Tone } from "@/components/admin/AdminParts";
+import { BUCKET_STATUS_LABELS, bucketStatus, inYearMonth, paginate, sortByDate, textMatch, type BucketStatus, type DateSort } from "@/lib/admin/views";
 import { formatDate, formatPoints, formatTime } from "@/lib/format";
 import { bucketLabel, cycleById, daysUntilVN, nextCycle, startOfMonthVN, endOfMonthVN, type JobSummary } from "@/lib/loyalty/engine";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
@@ -13,6 +13,11 @@ import { cn } from "@/lib/utils";
 
 const STATUS_OPTIONS = [["all", "Tất cả trạng thái"], ...(Object.entries(BUCKET_STATUS_LABELS) as [BucketStatus, string][])] as const;
 const KIND_OPTIONS = [["all", "Tất cả rổ điểm"], ["monthly", "Rổ theo tháng"], ["legacy", "Điểm kế thừa"]] as const;
+const BASIS_OPTIONS = [["bucket", "Tháng tích điểm"], ["expiry", "Tháng hết hạn"]] as const;
+const MONTH_OPTIONS = [["all", "Tất cả tháng"], ...Array.from({ length: 12 }, (_, i) => [String(i + 1), `Tháng ${i + 1}`] as const)] as const;
+/** The moment a bucket is filed under: mid earning month, or its expiry date. Legacy points have no earning month. */
+const bucketMoment = (b: PointBucket, basis: "bucket" | "expiry") =>
+  basis === "expiry" ? b.expiresAt : b.month === "legacy" ? null : `${b.month}-15T12:00:00+07:00`;
 const STATUS_TONE: Record<BucketStatus, Tone> = { valid: "success", soon: "warning", overdue: "danger", swept: "muted" };
 const PAGE_SIZE = 15;
 
@@ -34,6 +39,10 @@ export function ExpiryPanel() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | BucketStatus>("all");
   const [kind, setKind] = useState<(typeof KIND_OPTIONS)[number][0]>("all");
+  const [basis, setBasis] = useState<(typeof BASIS_OPTIONS)[number][0]>("bucket");
+  const [year, setYear] = useState("all");
+  const [month, setMonth] = useState("all");
+  const [dateSort, setDateSort] = useState<DateSort | null>(null);
   const [page, setPage] = useState(1);
   const cycle = cycleById(state.settings.currentCycleId);
   const simulated = state.settings.clockOffsetMs !== 0;
@@ -49,13 +58,23 @@ export function ExpiryPanel() {
     if (st === "soon") return `Còn ${daysUntilVN(now, new Date(b.expiresAt))} ngày`;
     return "Còn hạn";
   };
-  const rows = state.buckets
+  const years = [...new Set(state.buckets.map((b) => bucketMoment(b, basis)).filter((m): m is string => !!m).map((m) => new Date(Date.parse(m) + 7 * 3600_000).getUTCFullYear()))].sort((a, b) => a - b);
+  const yearOptions = [["all", "Tất cả năm"], ...years.map((y) => [String(y), `Năm ${y}`] as const)] as const;
+  const dated = year !== "all" || month !== "all";
+  const inMonth = (b: PointBucket) => {
+    if (!dated) return true;
+    const moment = bucketMoment(b, basis);
+    return !!moment && inYearMonth(moment, year === "all" ? null : Number(year), month === "all" ? null : Number(month));
+  };
+  const filtered = state.buckets
     .map((b) => ({ b, customer: state.customers.find((c) => c.id === b.customerId) }))
     .filter(({ b, customer }) =>
       textMatch(`${customer?.name ?? ""} ${customer?.phone ?? ""} ${customer?.memberCode ?? ""}`, query) &&
       (statusFilter === "all" || bucketStatus(b, now) === statusFilter) &&
-      (kind === "all" || (kind === "legacy") === (b.month === "legacy")))
-    .sort((x, y) => x.b.expiresAt.localeCompare(y.b.expiresAt));
+      (kind === "all" || (kind === "legacy") === (b.month === "legacy")) &&
+      inMonth(b));
+  const rows = sortByDate(filtered, (r) => r.b.expiresAt, dateSort?.dir ?? "asc");
+  const remaining = rows.reduce((s, { b }) => s + (b.sweptAt ? 0 : b.remaining), 0);
   const view = paginate(rows, page, PAGE_SIZE);
   const set = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); setPage(1); };
 
@@ -109,11 +128,18 @@ export function ExpiryPanel() {
       </div>
 
       <div className="space-y-4">
-        <Toolbar active={!!query || statusFilter !== "all" || kind !== "all"} onReset={() => { setQuery(""); setStatusFilter("all"); setKind("all"); setPage(1); }}>
+        <Toolbar active={!!query || statusFilter !== "all" || kind !== "all" || dated || dateSort !== null} onReset={() => { setQuery(""); setStatusFilter("all"); setKind("all"); setYear("all"); setMonth("all"); setDateSort(null); setPage(1); }}>
           <SearchField label="Tìm rổ điểm" placeholder="Tên, SĐT hoặc mã thành viên…" value={query} onChange={set(setQuery)} />
           <FilterSelect label="Trạng thái rổ điểm" value={statusFilter} onChange={set(setStatusFilter)} options={STATUS_OPTIONS} />
           <FilterSelect label="Loại rổ điểm" value={kind} onChange={set(setKind)} options={KIND_OPTIONS} />
+          <FilterSelect label="Lọc theo" value={basis} onChange={(v) => { setBasis(v); setYear("all"); setPage(1); }} options={BASIS_OPTIONS} />
+          <FilterSelect label="Năm" value={year} onChange={set(setYear)} options={yearOptions} />
+          <FilterSelect label="Tháng" value={month} onChange={set(setMonth)} options={MONTH_OPTIONS} />
         </Toolbar>
+        <p className="text-sm text-muted-foreground">
+          {rows.length.toLocaleString("vi-VN")} rổ điểm phù hợp · còn lại <span className="font-semibold text-foreground tabular">{formatPoints(remaining)} điểm</span>
+          {dated && basis === "bucket" ? " · điểm kế thừa không có tháng tích nên không nằm trong kết quả" : ""}
+        </p>
         <div className="admin-table-wrap">
           <table className="admin-table min-w-[820px]">
             <thead>
@@ -122,7 +148,7 @@ export function ExpiryPanel() {
                 <th>Rổ điểm</th>
                 <th className="text-right">Đã tích</th>
                 <th className="text-right">Còn lại</th>
-                <th>Ngày hết hạn</th>
+                <SortTh label="Ngày hết hạn" sortKey="expires" first="desc" sort={dateSort} onSort={set(setDateSort)} />
                 <th>Kết quả xử lý</th>
               </tr>
             </thead>

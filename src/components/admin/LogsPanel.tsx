@@ -10,9 +10,18 @@ import {
   SearchField,
   Toolbar,
   type Tone,
+  SortTh,
 } from "@/components/admin/AdminParts";
 import { Button } from "@/components/ui/button";
-import { PERIOD_LABELS, inPeriod, paginate, textMatch, type Period } from "@/lib/admin/views";
+import {
+  PERIOD_LABELS,
+  inPeriod,
+  paginate,
+  sortByDate,
+  textMatch,
+  type DateSort,
+  type Period,
+} from "@/lib/admin/views";
 import { formatDateTime } from "@/lib/format";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { SystemLogEntry } from "@/lib/loyalty/types";
@@ -41,6 +50,7 @@ export function LogsPanel() {
   const [level, setLevel] = useState<"all" | Level>("all");
   const [actor, setActor] = useState("all");
   const [period, setPeriod] = useState<Period>("all");
+  const [dateSort, setDateSort] = useState<DateSort | null>(null);
   const [page, setPage] = useState(1);
 
   const actors = [...new Set(state.log.map((l) => l.actor).filter((a): a is string => !!a))].sort();
@@ -56,7 +66,8 @@ export function LogsPanel() {
       inPeriod(l.at, period, now) &&
       textMatch(`${l.ref} ${l.message} ${l.actor ?? ""} ${l.before ?? ""} ${l.after ?? ""}`, query),
   );
-  const view = paginate(rows, page, PAGE_SIZE);
+  const sorted = dateSort ? sortByDate(rows, (l) => l.at, dateSort.dir) : rows;
+  const view = paginate(sorted, page, PAGE_SIZE);
   const set =
     <T,>(fn: (v: T) => void) =>
     (v: T) => {
@@ -100,12 +111,15 @@ export function LogsPanel() {
         </div>
       )}
       <Toolbar
-        active={!!query || level !== "all" || actor !== "all" || period !== "all"}
+        active={
+          !!query || level !== "all" || actor !== "all" || period !== "all" || dateSort !== null
+        }
         onReset={() => {
           setQuery("");
           setLevel("all");
           setActor("all");
           setPeriod("all");
+          setDateSort(null);
           setPage(1);
         }}
       >
@@ -138,7 +152,7 @@ export function LogsPanel() {
         <table className="admin-table min-w-[900px]">
           <thead>
             <tr>
-              <th>Thời gian</th>
+              <SortTh label="Thời gian" sortKey="time" sort={dateSort} onSort={set(setDateSort)} />
               <th>Mức độ</th>
               <th>Đối tượng</th>
               <th>Người thực hiện</th>

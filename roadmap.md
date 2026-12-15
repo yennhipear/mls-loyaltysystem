@@ -75,3 +75,8 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Kho ưu đãi: tách cột Bắt đầu – Kết thúc, sắp xếp lại các cột
 - [x] Form tạo/sửa voucher, coupon theo nhóm, có xem trước trực tiếp
 - [x] Thiết kế lại Trang chủ và phần đầu trang
+
+## Quản trị: sắp xếp ngày, lọc rổ điểm, doanh thu
+- [x] Nút sắp xếp trên mọi cột ngày của các bảng Quản trị
+- [x] Rổ điểm lọc theo năm và tháng (tháng tích điểm hoặc tháng hết hạn)
+- [x] Tab Doanh thu: tổng quan tiền và số đơn, doanh thu theo danh mục, danh sách đơn hàng, bảng sản phẩm kèm tồn kho

@@ -1,5 +1,14 @@
 import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight, RotateCcw, Search, type LucideIcon } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  Search,
+  type LucideIcon,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { toggleDateSort, type DateSort, type SortDir } from "@/lib/admin/views";
 import { cn } from "@/lib/utils";
 
 /** Shared building blocks for the Admin tabs: section header, filter toolbar, status pill and pager. */
@@ -221,6 +231,52 @@ export function Pager({
         </nav>
       )}
     </div>
+  );
+}
+
+/** Header cell of a date column: click to sort latest-first, earliest-first, then back to the default order. */
+export function SortTh({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  first = "desc",
+  className,
+}: {
+  label: string;
+  sortKey: string;
+  sort: DateSort | null;
+  onSort: (next: DateSort | null) => void;
+  first?: SortDir;
+  className?: string;
+}) {
+  const dir = sort?.key === sortKey ? sort.dir : null;
+  const Icon = dir === "asc" ? ArrowUp : dir === "desc" ? ArrowDown : ArrowUpDown;
+  const state =
+    dir === "desc"
+      ? "đang xếp ngày muộn nhất trước"
+      : dir === "asc"
+        ? "đang xếp ngày sớm nhất trước"
+        : "chưa sắp xếp";
+  return (
+    <th
+      className={className}
+      aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}
+    >
+      <button
+        type="button"
+        title={`Sắp xếp theo ${label.toLowerCase()} — ${state}`}
+        aria-label={`Sắp xếp theo ${label.toLowerCase()}, ${state}`}
+        onClick={() => onSort(toggleDateSort(sort, sortKey, first))}
+        className={cn(
+          "-mx-1.5 inline-flex items-center gap-1 rounded-md px-1.5 py-1 uppercase hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+          dir && "text-primary",
+        )}
+      >
+        {label}
+        <Icon className={cn("size-3.5", !dir && "opacity-50")} aria-hidden />
+      </button>
+    </th>
   );
 }
 

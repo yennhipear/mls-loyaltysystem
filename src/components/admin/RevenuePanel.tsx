@@ -1,0 +1,471 @@
+import { useState } from "react";
+import { BarChart3, Package, Receipt } from "lucide-react";
+
+import {
+  EmptyRow,
+  FilterSelect,
+  Pager,
+  PanelHeader,
+  Pill,
+  SearchField,
+  SortTh,
+  Toolbar,
+  type Tone,
+} from "@/components/admin/AdminParts";
+import {
+  invoiceRefund,
+  invoiceReturnState,
+  invoiceUnits,
+  salesReport,
+  type InvoiceReturnState,
+  type ProductSalesRow,
+} from "@/lib/admin/sales";
+import {
+  PERIOD_LABELS,
+  inPeriod,
+  paginate,
+  sortByDate,
+  textMatch,
+  type DateSort,
+  type Period,
+} from "@/lib/admin/views";
+import { formatDateTime, formatVND } from "@/lib/format";
+import { PRODUCT_CATEGORIES, PRODUCTS } from "@/lib/loyalty/seed";
+import { useLoyalty, useNow } from "@/lib/loyalty/store";
+import { cn } from "@/lib/utils";
+
+const PERIOD_OPTIONS = Object.entries(PERIOD_LABELS) as [Period, string][];
+const BUYER_OPTIONS = [
+  ["all", "Tất cả khách"],
+  ["member", "Thành viên"],
+  ["guest", "Khách lẻ"],
+] as const;
+const RETURN_LABELS: Record<InvoiceReturnState, [string, Tone]> = {
+  none: ["Hoàn tất", "success"],
+  partial: ["Trả một phần", "warning"],
+  full: ["Đã trả hết", "danger"],
+};
+const RETURN_OPTIONS = [
+  ["all", "Tất cả trạng thái"],
+  ...(Object.entries(RETURN_LABELS) as [InvoiceReturnState, [string, Tone]][]).map(
+    ([k, [label]]) => [k, label] as const,
+  ),
+] as const;
+const CATEGORY_OPTIONS = [
+  ["all", "Tất cả danh mục"],
+  ...PRODUCT_CATEGORIES.map((c) => [c, c] as const),
+] as const;
+const LOW_STOCK = 5;
+const STOCK_OPTIONS = [
+  ["all", "Tất cả tồn kho"],
+  ["in", "Còn hàng"],
+  ["low", `Sắp hết (từ ${LOW_STOCK} trở xuống)`],
+  ["out", "Hết hàng"],
+] as const;
+const PRODUCT_SORTS = {
+  amount: ["Doanh thu cao nhất", (a: ProductSalesRow, b: ProductSalesRow) => b.amount - a.amount],
+  qty: ["Bán chạy nhất", (a: ProductSalesRow, b: ProductSalesRow) => b.netQty - a.netQty],
+  stock: ["Tồn kho ít nhất", (a: ProductSalesRow, b: ProductSalesRow) => a.onHand - b.onHand],
+  returned: [
+    "Bị trả nhiều nhất",
+    (a: ProductSalesRow, b: ProductSalesRow) => b.returned - a.returned,
+  ],
+  name: [
+    "Tên A → Z",
+    (a: ProductSalesRow, b: ProductSalesRow) => a.product.name.localeCompare(b.product.name, "vi"),
+  ],
+} as const;
+type ProductSort = keyof typeof PRODUCT_SORTS;
+const PRODUCT_SORT_OPTIONS = (Object.keys(PRODUCT_SORTS) as ProductSort[]).map(
+  (k) => [k, PRODUCT_SORTS[k][0]] as const,
+);
+const PAGE_SIZE = 15;
+
+const stockLevel = (onHand: number) => (onHand === 0 ? "out" : onHand <= LOW_STOCK ? "low" : "in");
+
+/** Revenue, orders and products: everything is derived from the invoices the POS recorded. */
+export function RevenuePanel() {
+  const { state } = useLoyalty();
+  const now = useNow();
+  const [period, setPeriod] = useState<Period>("all");
+  const [view, setView] = useState<"invoices" | "products">("invoices");
+
+  const [query, setQuery] = useState("");
+  const [buyer, setBuyer] = useState<(typeof BUYER_OPTIONS)[number][0]>("all");
+  const [returned, setReturned] = useState<"all" | InvoiceReturnState>("all");
+  const [dateSort, setDateSort] = useState<DateSort | null>(null);
+  const [page, setPage] = useState(1);
+
+  const [productQuery, setProductQuery] = useState("");
+  const [category, setCategory] = useState<(typeof CATEGORY_OPTIONS)[number][0]>("all");
+  const [stock, setStock] = useState<(typeof STOCK_OPTIONS)[number][0]>("all");
+  const [productSort, setProductSort] = useState<ProductSort>("amount");
+  const [productPage, setProductPage] = useState(1);
+
+  const report = salesReport(state.invoices, PRODUCTS, (iso) => inPeriod(iso, period, now));
+  const customerOf = (id?: string) => state.customers.find((c) => c.id === id);
+
+  const invoiceRows = report.invoices.filter((inv) => {
+    const c = customerOf(inv.customerId);
+    return (
+      (buyer === "all" || (buyer === "member") === !!inv.customerId) &&
+      (returned === "all" || invoiceReturnState(inv) === returned) &&
+      textMatch(`${inv.id} ${c?.name ?? "Khách lẻ"} ${c?.phone ?? ""} ${c?.memberCode ?? ""}`, query)
+    );
+  });
+  const invoiceView = paginate(
+    sortByDate(invoiceRows, (inv) => inv.createdAt, dateSort?.dir ?? "desc"),
+    page,
+    PAGE_SIZE,
+  );
+  const productRows = report.products
+    .filter(
+      (r) =>
+        (category === "all" || r.product.category === category) &&
+        (stock === "all" || stockLevel(r.onHand) === stock) &&
+        textMatch(`${r.product.name} ${r.product.barcode}`, productQuery),
+    )
+    .sort(PRODUCT_SORTS[productSort][1]);
+  const productView = paginate(productRows, productPage, PAGE_SIZE);
+  const outOfStock = report.products.filter((r) => r.onHand === 0).length;
+  const lowStock = report.products.filter((r) => stockLevel(r.onHand) === "low").length;
+  const topCategory = Math.max(1, ...report.byCategory.map((c) => c.amount));
+
+  const kpis: [string, string, string, string?][] = [
+    ["Doanh thu", formatVND(report.revenue), "Tiền thực thu, sau giảm giá coupon"],
+    [
+      "Số đơn hàng",
+      report.invoiceCount.toLocaleString("vi-VN"),
+      `${report.memberInvoices} thành viên · ${report.guestInvoices} khách lẻ`,
+    ],
+    ["Giá trị trung bình / đơn", formatVND(report.averageInvoice), "Doanh thu chia số đơn"],
+    [
+      "Sản phẩm đã bán",
+      report.unitsSold.toLocaleString("vi-VN"),
+      `Giảm giá coupon ${formatVND(report.couponDiscount)}`,
+    ],
+    [
+      "Tiền hoàn trả",
+      formatVND(report.refundTotal),
+      `${report.returnCount} lượt trả hàng`,
+      report.refundTotal > 0 ? "text-destructive" : "",
+    ],
+    ["Doanh thu thuần", formatVND(report.netRevenue), "Doanh thu trừ tiền hoàn trả", "text-primary"],
+  ];
+  const reset =
+    <T,>(fn: (v: T) => void, pager: (p: number) => void) =>
+    (v: T) => {
+      fn(v);
+      pager(1);
+    };
+
+  return (
+    <section className="min-w-0 space-y-4">
+      <PanelHeader
+        icon={BarChart3}
+        title="Doanh thu & sản phẩm"
+        description="Tiền bán hàng, số đơn và tình hình từng sản phẩm, tính từ các hoá đơn quầy đã thanh toán. Tiền hoàn trả được tính vào ngày nhận trả hàng."
+        actions={
+          <div className="w-52">
+            <FilterSelect
+              label="Khoảng thời gian"
+              value={period}
+              onChange={(v) => {
+                setPeriod(v);
+                setPage(1);
+                setProductPage(1);
+              }}
+              options={PERIOD_OPTIONS}
+            />
+          </div>
+        }
+      />
+
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" aria-label="Tổng quan doanh thu">
+        {kpis.map(([label, value, note, tone]) => (
+          <div key={label} className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-soft">
+            <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+            <dd className={cn("mt-1 truncate font-display text-2xl font-extrabold tabular", tone)}>
+              {value}
+            </dd>
+            <dd className="mt-1 border-t border-border pt-2 text-[11px] text-muted-foreground">
+              {note}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
+          <h3 className="font-display text-base font-bold">Doanh thu theo danh mục</h3>
+          <p className="text-xs text-muted-foreground">Theo giá bán, đã trừ hàng trả</p>
+        </div>
+        <ul className="mt-3 grid gap-x-8 gap-y-3 md:grid-cols-2">
+          {report.byCategory.map((c) => (
+            <li key={c.category} className="min-w-0">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-sm">
+                <span className="truncate font-medium">{c.category}</span>
+                <span className="tabular">
+                  <span className="font-semibold">{formatVND(c.amount)}</span>
+                  <span className="text-xs text-muted-foreground"> · {c.qty} sản phẩm</span>
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${(c.amount / topCategory) * 100}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div
+        role="group"
+        aria-label="Xem theo"
+        className="inline-flex gap-1 rounded-full border border-border bg-card p-1"
+      >
+        {(
+          [
+            ["invoices", "Đơn hàng", Receipt, report.invoiceCount],
+            ["products", "Sản phẩm", Package, report.products.length],
+          ] as const
+        ).map(([key, label, Icon, count]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={view === key}
+            onClick={() => setView(key)}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-colors",
+              view === key
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="size-4" /> {label}
+            <span className="text-xs font-medium opacity-75 tabular">{count}</span>
+          </button>
+        ))}
+      </div>
+
+      {view === "invoices" ? (
+        <div className="space-y-4">
+          <Toolbar
+            active={!!query || buyer !== "all" || returned !== "all" || dateSort !== null}
+            onReset={() => {
+              setQuery("");
+              setBuyer("all");
+              setReturned("all");
+              setDateSort(null);
+              setPage(1);
+            }}
+          >
+            <SearchField
+              label="Tìm đơn hàng"
+              placeholder="Mã hoá đơn, tên, SĐT hoặc mã thành viên…"
+              value={query}
+              onChange={reset(setQuery, setPage)}
+            />
+            <FilterSelect
+              label="Khách hàng"
+              value={buyer}
+              onChange={reset(setBuyer, setPage)}
+              options={BUYER_OPTIONS}
+            />
+            <FilterSelect
+              label="Trả hàng"
+              value={returned}
+              onChange={reset(setReturned, setPage)}
+              options={RETURN_OPTIONS}
+            />
+          </Toolbar>
+          <div className="admin-table-wrap">
+            <table className="admin-table min-w-[980px]">
+              <thead>
+                <tr>
+                  <SortTh
+                    label="Thời gian"
+                    sortKey="time"
+                    sort={dateSort}
+                    onSort={reset(setDateSort, setPage)}
+                  />
+                  <th>Mã hoá đơn</th>
+                  <th>Khách hàng</th>
+                  <th className="text-right">Số lượng</th>
+                  <th className="text-right">Tạm tính</th>
+                  <th className="text-right">Giảm giá</th>
+                  <th className="text-right">Thực thu</th>
+                  <th className="text-right">Hoàn trả</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoiceView.items.map((inv) => {
+                  const c = customerOf(inv.customerId);
+                  const refund = invoiceRefund(inv);
+                  const [label, tone] = RETURN_LABELS[invoiceReturnState(inv)];
+                  return (
+                    <tr key={inv.id}>
+                      <td className="whitespace-nowrap tabular text-muted-foreground">
+                        {formatDateTime(inv.createdAt)}
+                      </td>
+                      <td className="whitespace-nowrap font-mono text-xs">{inv.id}</td>
+                      <td>
+                        <p className={cn("font-semibold", !c && "font-normal text-muted-foreground")}>
+                          {c?.name ?? "Khách lẻ"}
+                        </p>
+                        {c && (
+                          <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                            {c.memberCode}
+                          </p>
+                        )}
+                      </td>
+                      <td className="text-right tabular">{invoiceUnits(inv)}</td>
+                      <td className="text-right tabular text-muted-foreground">
+                        {formatVND(inv.subtotal)}
+                      </td>
+                      <td className="text-right tabular text-muted-foreground">
+                        {inv.discount > 0 ? `−${formatVND(inv.discount)}` : "—"}
+                      </td>
+                      <td className="text-right font-semibold tabular">{formatVND(inv.paid)}</td>
+                      <td
+                        className={cn(
+                          "text-right tabular",
+                          refund > 0 ? "text-destructive" : "text-muted-foreground",
+                        )}
+                      >
+                        {refund > 0 ? `−${formatVND(refund)}` : "—"}
+                      </td>
+                      <td>
+                        <Pill tone={tone}>{label}</Pill>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {invoiceView.total === 0 && <EmptyRow>Không có đơn hàng phù hợp với bộ lọc.</EmptyRow>}
+          </div>
+          <Pager label="Phân trang đơn hàng" unit="đơn hàng" {...invoiceView} onPage={setPage} />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <Toolbar
+            active={
+              !!productQuery || category !== "all" || stock !== "all" || productSort !== "amount"
+            }
+            onReset={() => {
+              setProductQuery("");
+              setCategory("all");
+              setStock("all");
+              setProductSort("amount");
+              setProductPage(1);
+            }}
+          >
+            <SearchField
+              label="Tìm sản phẩm"
+              placeholder="Tên sản phẩm hoặc mã vạch…"
+              value={productQuery}
+              onChange={reset(setProductQuery, setProductPage)}
+            />
+            <FilterSelect
+              label="Danh mục"
+              value={category}
+              onChange={reset(setCategory, setProductPage)}
+              options={CATEGORY_OPTIONS}
+            />
+            <FilterSelect
+              label="Tồn kho"
+              value={stock}
+              onChange={reset(setStock, setProductPage)}
+              options={STOCK_OPTIONS}
+            />
+            <FilterSelect
+              label="Sắp xếp"
+              value={productSort}
+              onChange={reset(setProductSort, setProductPage)}
+              options={PRODUCT_SORT_OPTIONS}
+            />
+          </Toolbar>
+          <p className="text-sm text-muted-foreground">
+            {report.products.length} sản phẩm ·{" "}
+            <span className="font-semibold text-destructive">{outOfStock} hết hàng</span> ·{" "}
+            <span className="font-semibold text-warning-foreground">{lowStock} sắp hết</span>
+          </p>
+          <div className="admin-table-wrap">
+            <table className="admin-table min-w-[980px]">
+              <thead>
+                <tr>
+                  <th>Sản phẩm</th>
+                  <th>Danh mục</th>
+                  <th className="text-right">Giá bán</th>
+                  <th className="text-right">Đã bán</th>
+                  <th className="text-right">Trả lại</th>
+                  <th className="text-right">Doanh thu</th>
+                  <th className="text-right">Tồn kho</th>
+                  <th>Tình trạng</th>
+                </tr>
+              </thead>
+              <tbody>
+                {productView.items.map((r) => {
+                  const level = stockLevel(r.onHand);
+                  return (
+                    <tr key={r.product.id}>
+                      <td className="min-w-[240px]">
+                        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+                          <span
+                            className="grid size-9 place-items-center rounded-xl bg-secondary text-lg"
+                            aria-hidden
+                          >
+                            {r.product.emoji}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold" title={r.product.name}>
+                              {r.product.name}
+                            </p>
+                            <p className="font-mono text-xs text-muted-foreground">
+                              {r.product.barcode}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap text-muted-foreground">
+                        {r.product.category}
+                      </td>
+                      <td className="text-right tabular">{formatVND(r.product.price)}</td>
+                      <td className="text-right font-semibold tabular">{r.sold}</td>
+                      <td
+                        className={cn(
+                          "text-right tabular",
+                          r.returned > 0 ? "text-destructive" : "text-muted-foreground",
+                        )}
+                      >
+                        {r.returned}
+                      </td>
+                      <td className="text-right font-semibold tabular">{formatVND(r.amount)}</td>
+                      <td className="text-right tabular">{r.onHand}</td>
+                      <td>
+                        <Pill tone={level === "out" ? "danger" : level === "low" ? "warning" : "success"}>
+                          {level === "out" ? "Hết hàng" : level === "low" ? "Sắp hết" : "Còn hàng"}
+                        </Pill>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {productView.total === 0 && <EmptyRow>Không có sản phẩm phù hợp với bộ lọc.</EmptyRow>}
+          </div>
+          <Pager
+            label="Phân trang sản phẩm"
+            unit="sản phẩm"
+            {...productView}
+            onPage={setProductPage}
+          />
+        </div>
+      )}
+    </section>
+  );
+}

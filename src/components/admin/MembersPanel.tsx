@@ -10,6 +10,7 @@ import {
   SearchField,
   TIER_FILTER,
   Toolbar,
+  SortTh,
 } from "@/components/admin/AdminParts";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import {
@@ -25,6 +26,8 @@ import {
   paginate,
   textMatch,
   type MemberStatus,
+  sortByDate,
+  type DateSort,
 } from "@/lib/admin/views";
 import { formatDate, formatDateTime, formatPoints, formatVND } from "@/lib/format";
 import { effectiveCycleEnd, myOfferState, tierLabel } from "@/lib/loyalty/engine";
@@ -66,6 +69,7 @@ export function MembersPanel() {
   const [status, setStatus] = useState<"all" | MemberStatus>("all");
   const [channel, setChannel] = useState<(typeof CHANNEL_OPTIONS)[number][0]>("all");
   const [sort, setSort] = useState<SortKey>("spend");
+  const [dateSort, setDateSort] = useState<DateSort | null>(null);
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -78,9 +82,18 @@ export function MembersPanel() {
         (channel === "all" || (c.channel ?? "seed") === channel),
     )
     .sort(SORTS[sort][1]);
-  const view = paginate(rows, page, PAGE_SIZE);
+  const sorted = dateSort
+    ? sortByDate(
+        rows,
+        (c) => (dateSort.key === "joined" ? c.joinedAt : effectiveCycleEnd(c, now).toISOString()),
+        dateSort.dir,
+      )
+    : rows;
+  const view = paginate(sorted, page, PAGE_SIZE);
   const active =
-    !!query || tier !== "all" || status !== "all" || channel !== "all" || sort !== "spend";
+    !!query || tier !== "all" || status !== "all" || channel !== "all" ||
+    sort !== "spend" ||
+    dateSort !== null;
   const set =
     <T,>(fn: (v: T) => void) =>
     (v: T) => {
@@ -104,6 +117,7 @@ export function MembersPanel() {
           setStatus("all");
           setChannel("all");
           setSort("spend");
+          setDateSort(null);
           setPage(1);
         }}
       >
@@ -126,7 +140,16 @@ export function MembersPanel() {
           onChange={set(setChannel)}
           options={CHANNEL_OPTIONS}
         />
-        <FilterSelect label="Sắp xếp" value={sort} onChange={set(setSort)} options={SORT_OPTIONS} />
+        <FilterSelect
+          label="Sắp xếp"
+          value={sort}
+          onChange={(v) => {
+            setSort(v);
+            setDateSort(null);
+            setPage(1);
+          }}
+          options={SORT_OPTIONS}
+        />
       </Toolbar>
       <div className="admin-table-wrap">
         <table className="admin-table min-w-[1080px]">
@@ -138,9 +161,20 @@ export function MembersPanel() {
               <th className="text-right">Điểm khả dụng</th>
               <th className="text-right">Đơn kỳ này</th>
               <th className="text-right">Chi tiêu kỳ này</th>
-              <th>Kỳ kết thúc</th>
+              <SortTh
+                label="Kỳ kết thúc"
+                sortKey="cycleEnd"
+                first="asc"
+                sort={dateSort}
+                onSort={set(setDateSort)}
+              />
               <th>Kênh</th>
-              <th>Ngày tham gia</th>
+              <SortTh
+                label="Ngày tham gia"
+                sortKey="joined"
+                sort={dateSort}
+                onSort={set(setDateSort)}
+              />
               <th className="w-10">
                 <span className="sr-only">Chi tiết</span>
               </th>

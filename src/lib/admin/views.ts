@@ -85,3 +85,46 @@ export function matchesMemberStatus(c: Customer, status: MemberStatus): boolean 
 
 export const textMatch = (haystack: string, query: string) =>
   haystack.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi"));
+
+export type SortDir = "asc" | "desc";
+export interface DateSort {
+  key: string;
+  dir: SortDir;
+}
+
+/** Header click cycle for a date column: first direction → opposite → back to the table's default order. */
+export function toggleDateSort(
+  current: DateSort | null,
+  key: string,
+  first: SortDir = "desc",
+): DateSort | null {
+  if (current?.key !== key) return { key, dir: first };
+  return current.dir === first ? { key, dir: first === "desc" ? "asc" : "desc" } : null;
+}
+
+/** Sorts by a date field; rows without a date always go last, whichever direction. */
+export function sortByDate<T>(
+  rows: readonly T[],
+  get: (row: T) => string | undefined | null,
+  dir: SortDir,
+): T[] {
+  const time = (row: T) => {
+    const value = get(row);
+    return value ? Date.parse(value) : NaN;
+  };
+  return [...rows].sort((a, b) => {
+    const x = time(a);
+    const y = time(b);
+    if (Number.isNaN(x) || Number.isNaN(y)) return Number(Number.isNaN(x)) - Number(Number.isNaN(y));
+    return dir === "asc" ? x - y : y - x;
+  });
+}
+
+/** Year / month of a moment on the Vietnamese calendar; `null` means "any". */
+export function inYearMonth(iso: string, year: number | null, month: number | null): boolean {
+  const d = new Date(Date.parse(iso) + VN_OFFSET_MS);
+  return (
+    (year === null || d.getUTCFullYear() === year) &&
+    (month === null || d.getUTCMonth() + 1 === month)
+  );
+}
