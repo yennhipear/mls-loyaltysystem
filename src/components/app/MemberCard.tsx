@@ -2,7 +2,7 @@ import { Check, ChevronRight, Crown } from "lucide-react";
 
 import { tierCardClass, TierBadge } from "@/components/loyalty/TierBadge";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
-import { effectiveCycleEnd, tierLabel, tierName, tierProgress } from "@/lib/loyalty/engine";
+import { effectiveCycleEnd, tierName, tierProgress } from "@/lib/loyalty/engine";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { Customer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
@@ -19,8 +19,6 @@ export function TierProgressCard({ customer, onDetails }: { customer: Customer; 
   const keeping = prog.keep !== null;
   const target = keeping ? prog.current : prog.next;
   const need = prog.keep ?? prog.up;
-  const missing = (n: { ordersRemaining: number; spendRemaining: number }) =>
-    [n.ordersRemaining > 0 ? `${n.ordersRemaining} đơn hợp lệ` : "", n.spendRemaining > 0 ? `chi tiêu ${formatVND(n.spendRemaining)}` : ""].filter(Boolean).join(" và ");
 
   const initials = customer.name
     .split(" ")
@@ -39,39 +37,29 @@ export function TierProgressCard({ customer, onDetails }: { customer: Customer; 
       <div className="pointer-events-none absolute -bottom-24 -left-10 size-56 rounded-full bg-background/10 blur-2xl" />
       <div className="pointer-events-none absolute inset-1.5 rounded-[1.25rem] border border-current/20" />
 
-      <div className="relative space-y-4 p-5">
-        <div className="flex items-start justify-between gap-3">
+      <div className="relative space-y-3 p-4">
+        <div className="flex items-center justify-between gap-3 px-1">
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-[0.28em] opacity-70">{keeping ? "Duy trì thứ hạng" : "Lên hạng"}</p>
-            <h3 className="mt-1 flex items-center gap-1.5 font-display text-2xl font-extrabold leading-tight">
+            <h3 className="mt-0.5 flex items-center gap-1.5 font-display text-xl font-extrabold leading-tight">
               {customer.tier === "vip" && <Crown className="size-5 shrink-0" />}
               <span className="truncate">Hạng {tierName(keeping ? customer.tier : prog.next!.id)}</span>
             </h3>
-            <p className="mt-0.5 truncate text-xs opacity-75">{customer.name}</p>
           </div>
-          <div className="grid size-11 shrink-0 place-items-center rounded-full border border-current/35 bg-background/10 font-display text-sm font-bold">{initials}</div>
+          <div className="grid size-10 shrink-0 place-items-center rounded-full border border-current/35 bg-background/10 font-display text-sm font-bold" title={customer.name}>{initials}</div>
         </div>
 
         {/* white tracking panel: the numbers stay readable on any tier colour */}
-        <div className="rounded-2xl bg-card p-4 text-foreground shadow-soft ring-1 ring-foreground/10">
-          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
-            <span className="h-px flex-1 bg-border" />
-            Kỳ này đến {formatDate(end.toISOString())}
-            <span className="h-px flex-1 bg-border" />
-          </div>
-
+        <div className="rounded-2xl bg-card px-4 py-3 text-foreground shadow-soft ring-1 ring-foreground/10">
           {bars.length > 0 && (
-            <div className="mt-3 space-y-3">
+            <div className="space-y-2.5">
               {bars.map((b) => (
                 <div key={b.label}>
-                  <div className="mb-1.5 flex items-end justify-between gap-2">
-                    <span className="text-xs font-medium text-muted-foreground">{b.label}</span>
-                    <span className="tabular text-right leading-tight">
-                      <span className="block font-display text-sm font-bold text-foreground">
-                        {b.value}
-                        {b.done && <Check className="ml-1 inline size-3.5 align-[-1px] text-primary" aria-label="Đã đạt" />}
-                      </span>
-                      <span className="block text-[11px] text-muted-foreground">mục tiêu {b.goal}</span>
+                  <div className="mb-1 flex items-baseline justify-between gap-2">
+                    <span className="whitespace-nowrap text-xs text-muted-foreground">{b.label}</span>
+                    <span className="tabular whitespace-nowrap text-[11px] text-muted-foreground">
+                      <span className="font-display text-[13px] font-bold text-foreground">{b.value}</span> / {b.goal}
+                      {b.done && <Check className="ml-0.5 inline size-3 align-[-1px] text-primary" aria-label="Đã đạt" />}
                     </span>
                   </div>
                   <div role="progressbar" aria-label={b.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(b.percent)} className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
@@ -82,33 +70,17 @@ export function TierProgressCard({ customer, onDetails }: { customer: Customer; 
             </div>
           )}
 
-          <div className="mt-3 space-y-1 text-xs leading-relaxed text-foreground">
-            {prog.keep ? (
-              prog.keep.met ? (
-                <p className="font-medium">Bạn đã đủ điều kiện duy trì hạng {tierLabel(customer.tier)} cho kỳ sau.</p>
-              ) : (
-                <p>
-                  Cần thêm <b className="text-primary">{missing(prog.keep)}</b> để duy trì hạng {tierLabel(customer.tier)} sau ngày {formatDate(end.toISOString())}.
-                </p>
-              )
-            ) : (
-              prog.up && (
-                <p>
-                  Còn thiếu <b className="text-primary">{missing(prog.up)}</b> để lên hạng {tierLabel(prog.next!.id)} (cần đạt cả hai).
-                </p>
-              )
+          <div className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3", bars.length > 0 && "mt-3 border-t border-border pt-2.5")}>
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              Thứ hạng sẽ được cập nhật lại sau ngày <span className="font-semibold text-foreground">{formatDate(end.toISOString())}</span>
+            </p>
+            {onDetails && (
+              <button type="button" onClick={onDetails} className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary/10 py-1 pl-3 pr-2 text-xs font-semibold text-primary transition hover:bg-primary/20">
+                Chi tiết <ChevronRight className="size-3.5" />
+              </button>
             )}
-            {customer.skipCloseCycleId && <p className="text-muted-foreground">Bạn mới tham gia nên kỳ đầu tiên được kéo dài đến hết kỳ kế tiếp.</p>}
           </div>
         </div>
-
-        {onDetails && (
-          <div className="flex justify-end border-t border-current/20 pt-3">
-            <button type="button" onClick={onDetails} className="inline-flex items-center gap-0.5 rounded-full text-xs font-semibold tracking-wide underline-offset-4 hover:underline">
-              Chi tiết <ChevronRight className="size-3.5" />
-            </button>
-          </div>
-        )}
       </div>
     </section>
   );
