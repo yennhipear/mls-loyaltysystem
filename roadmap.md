@@ -39,4 +39,4 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Thêm nút xóa sản phẩm và gỡ mã ưu đãi đã quét
 - [x] Khôi phục mã ưu đãi về chưa dùng khi gỡ trước thanh toán
 - [x] Kiểm thử thao tác gỡ và quét lại voucher/coupon
-- [ ] POS: tra cứu khách bằng SĐT hoặc mã thành viên và chọn bằng nút “Chọn”
+- [x] POS: tra cứu khách bằng SĐT hoặc mã thành viên và chọn bằng nút “Chọn”
