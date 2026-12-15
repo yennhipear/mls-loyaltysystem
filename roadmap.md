@@ -74,4 +74,4 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Thành viên: bảng chi tiết hồ sơ khi bấm vào một dòng
 - [x] Kho ưu đãi: tách cột Bắt đầu – Kết thúc, sắp xếp lại các cột
 - [x] Form tạo/sửa voucher, coupon theo nhóm, có xem trước trực tiếp
-- [ ] Thiết kế lại Trang chủ và phần đầu trang (chờ làm sau khi bạn duyệt trang Quản trị)
+- [x] Thiết kế lại Trang chủ và phần đầu trang
