@@ -55,7 +55,7 @@ export function HomeScreen({ go, onOrderHistory }: { go: (tab: "offers" | "mine"
         {[
           { icon: Gift, label: "Ưu đãi", onClick: () => go("offers") },
           { icon: Ticket, label: `Của tôi (${unused})`, onClick: () => go("mine") },
-          { icon: Wallet, label: "Điểm & đơn hàng", onClick: () => go("points") },
+          { icon: Wallet, label: "Điểm của tôi", onClick: () => go("points") },
         ].map((a) => (
           <button
             key={a.label}

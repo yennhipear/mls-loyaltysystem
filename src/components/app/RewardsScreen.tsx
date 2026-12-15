@@ -4,7 +4,7 @@ import { ArrowRight, Sprout } from "lucide-react";
 import { MemberCard } from "@/components/app/MemberCard";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
-import { bucketLabel, customerBuckets, daysUntilVN, orderHistory, pointHistory, type HistoryFilter } from "@/lib/loyalty/engine";
+import { bucketLabel, customerBuckets, daysUntilVN, pointHistory, type HistoryFilter } from "@/lib/loyalty/engine";
 import { useActiveCustomer, useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { PointTxType } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
@@ -13,19 +13,17 @@ const TX_ICON: Record<PointTxType, string> = { earn: "MH", redeem: "QT", reversa
 const TX_LABEL: Record<PointTxType, string> = { earn: "Tích điểm", redeem: "Đổi quà", reversal: "Trả hàng", expire: "Hết hạn" };
 const PAGE = 10;
 
-/** Points wallet, point history and order history of the signed-in customer. */
-export function RewardsScreen({ onRedeem, initialView = "points" }: { onRedeem: () => void; initialView?: "points" | "orders" }) {
+/** Points wallet and point history of the signed-in customer (order history is its own screen). */
+export function RewardsScreen({ onRedeem }: { onRedeem: () => void }) {
   const { state } = useLoyalty();
   const customer = useActiveCustomer();
   const now = useNow();
-  const [view, setView] = useState<"points" | "orders">(initialView);
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
   const all = pointHistory(state, customer.id);
   const filtered = pointHistory(state, customer.id, filter);
   const txs = filtered.slice(0, shown);
-  const orders = orderHistory(state, customer.id);
   const pending = state.queue.filter((q) => q.customerId === customer.id && q.kind !== "return");
   const buckets = customerBuckets(state, customer.id).filter((b) => !b.sweptAt && b.remaining > 0);
 
@@ -65,30 +63,7 @@ export function RewardsScreen({ onRedeem, initialView = "points" }: { onRedeem: 
         </section>
       )}
 
-      <div role="tablist" aria-label="Loại lịch sử" className="grid grid-cols-2 gap-1 rounded-full bg-muted p-1 text-xs">
-        {(
-          [
-            ["points", "Lịch sử điểm"],
-            ["orders", "Lịch sử đơn hàng"],
-          ] as const
-        ).map(([k, l]) => (
-          <button
-            key={k}
-            role="tab"
-            aria-selected={view === k}
-            onClick={() => {
-              setView(k);
-              setShown(PAGE);
-              setOpenId(null);
-            }}
-            className={cn("rounded-full py-1.5", view === k ? "bg-card font-semibold shadow-soft" : "text-muted-foreground")}
-          >
-            {l}
-          </button>
-        ))}
-      </div>
-
-      {view === "points" ? (
+      <h3 className="font-display text-sm font-bold">Lịch sử điểm</h3>
         <div>
           <div className="mb-2 flex flex-wrap gap-1 rounded-full bg-muted p-0.5 text-xs">
             {(
@@ -160,56 +135,6 @@ export function RewardsScreen({ onRedeem, initialView = "points" }: { onRedeem: 
             </Button>
           )}
         </div>
-      ) : (
-        <div>
-          <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
-            {orders.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">Bạn chưa có đơn hàng nào.</li>}
-            {orders.slice(0, shown).map((inv) => {
-              const refunded = inv.returns.reduce((s, r) => s + r.refund, 0);
-              const earn = state.transactions.find((t) => t.type === "earn" && t.invoiceId === inv.id);
-              return (
-                <li key={inv.id}>
-                  <button type="button" onClick={() => setOpenId(openId === inv.id ? null : inv.id)} className="flex w-full items-center gap-3 p-3 text-left">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">Hoá đơn #{inv.id}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatDate(inv.createdAt)} · {inv.lines.reduce((s, l) => s + l.qty, 0)} sản phẩm{refunded > 0 ? " · có trả hàng" : ""}
-                      </p>
-                    </div>
-                    <span className="font-display text-sm font-bold tabular">{formatVND(inv.paid)}</span>
-                  </button>
-                  {openId === inv.id && (
-                    <div className="mx-3 mb-3 space-y-2 rounded-xl bg-muted p-3 text-xs">
-                      <ul className="space-y-1">
-                        {inv.lines.map((l) => (
-                          <li key={l.productId} className="flex justify-between gap-3">
-                            <span className="min-w-0 truncate">
-                              {l.name} × {l.qty}
-                              {l.returnedQty ? ` (đã trả ${l.returnedQty})` : ""}
-                            </span>
-                            <span className="shrink-0 tabular">{formatVND(l.price * l.qty)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                      <dl className="space-y-1 border-t border-border pt-2">
-                        {inv.discount > 0 && <Detail label="Giảm giá coupon" value={`−${formatVND(inv.discount)}`} />}
-                        <Detail label="Đã thanh toán" value={formatVND(inv.paid)} />
-                        {refunded > 0 && <Detail label="Đã hoàn do trả hàng" value={`−${formatVND(refunded)}`} />}
-                        <Detail label="Điểm đã tích" value={earn ? `+${formatPoints(earn.points)}` : "Đang chờ đồng bộ"} />
-                      </dl>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {orders.length > shown && (
-            <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => setShown(shown + PAGE)}>
-              Xem thêm đơn hàng cũ hơn ({orders.length - shown})
-            </Button>
-          )}
-        </div>
-      )}
     </div>
   );
 }

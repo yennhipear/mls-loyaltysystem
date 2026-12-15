@@ -1,9 +1,8 @@
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight, Crown } from "lucide-react";
 
 import { tierCardClass, TierBadge } from "@/components/loyalty/TierBadge";
-import { Progress } from "@/components/ui/progress";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
-import { effectiveCycleEnd, tierLabel, tierProgress } from "@/lib/loyalty/engine";
+import { effectiveCycleEnd, tierLabel, tierName, tierProgress } from "@/lib/loyalty/engine";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { Customer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
@@ -23,58 +22,91 @@ export function TierProgressCard({ customer, onDetails }: { customer: Customer; 
   const missing = (n: { ordersRemaining: number; spendRemaining: number }) =>
     [n.ordersRemaining > 0 ? `${n.ordersRemaining} đơn hợp lệ` : "", n.spendRemaining > 0 ? `chi tiêu ${formatVND(n.spendRemaining)}` : ""].filter(Boolean).join(" và ");
 
+  const initials = customer.name
+    .split(" ")
+    .slice(-2)
+    .map((w) => w[0])
+    .join("");
+  const bars = need && target ? [
+    { label: "Số đơn hợp lệ", value: String(customer.cycleOrders), goal: String(target.orders), percent: need.ordersPercent, done: need.ordersRemaining === 0 },
+    { label: "Chi tiêu trong kỳ", value: formatVND(customer.cycleSpend), goal: formatVND(target.spend), percent: need.spendPercent, done: need.spendRemaining === 0 },
+  ] : [];
+
   return (
-    <section aria-label="Tiến trình hạng" className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-soft">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="font-display text-sm font-bold">{keeping ? `Tiến trình duy trì hạng ${tierLabel(customer.tier)}` : `Tiến trình lên hạng ${tierLabel(prog.next!.id)}`}</h3>
-          <p className="text-xs text-muted-foreground">Kỳ này kết thúc ngày {formatDate(end.toISOString())}</p>
-        </div>
-        <TierBadge tier={customer.tier} />
-      </div>
-      {need && target && (
-        <div className="space-y-2">
-          <div>
-            <div className="mb-1 flex justify-between text-xs">
-              <span className="text-muted-foreground">Số đơn hợp lệ</span>
-              <span className="font-medium tabular">
-                {customer.cycleOrders}/{target.orders}
-              </span>
-            </div>
-            <Progress value={need.ordersPercent} className="h-2" aria-label="Số đơn hợp lệ" />
+    <section aria-label="Tiến trình hạng" className={cn("relative overflow-hidden rounded-3xl shadow-elevated", tierCardClass[customer.tier])}>
+      {/* soft light and hairline frame, like an embossed membership card */}
+      <div className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-background/15 blur-2xl" />
+      <div className="pointer-events-none absolute -bottom-24 -left-10 size-56 rounded-full bg-background/10 blur-2xl" />
+      <div className="pointer-events-none absolute inset-1.5 rounded-[1.25rem] border border-current/20" />
+
+      <div className="relative space-y-4 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.28em] opacity-70">{keeping ? "Duy trì thứ hạng" : "Lên hạng"}</p>
+            <h3 className="mt-1 flex items-center gap-1.5 font-display text-2xl font-extrabold leading-tight">
+              {customer.tier === "vip" && <Crown className="size-5 shrink-0" />}
+              <span className="truncate">Hạng {tierName(keeping ? customer.tier : prog.next!.id)}</span>
+            </h3>
+            <p className="mt-0.5 truncate text-xs opacity-75">{customer.name}</p>
           </div>
-          <div>
-            <div className="mb-1 flex justify-between text-xs">
-              <span className="text-muted-foreground">Chi tiêu trong kỳ</span>
-              <span className="font-medium tabular">
-                {formatVND(customer.cycleSpend)}/{formatVND(target.spend)}
-              </span>
-            </div>
-            <Progress value={need.spendPercent} className="h-2" aria-label="Chi tiêu trong kỳ" />
-          </div>
+          <div className="grid size-11 shrink-0 place-items-center rounded-full border border-current/35 bg-background/10 font-display text-sm font-bold">{initials}</div>
         </div>
-      )}
-      <div className="space-y-1 text-xs">
-        {prog.keep ? (
-          prog.keep.met ? (
-            <p className="text-success">Bạn đã đủ điều kiện duy trì hạng {tierLabel(customer.tier)} cho kỳ sau.</p>
-          ) : (
-            <p className="text-muted-foreground">
-              Để duy trì hạng {tierLabel(customer.tier)} sau ngày {formatDate(end.toISOString())}, bạn cần thêm {missing(prog.keep)}.
-            </p>
-          )
-        ) : (
-          prog.up && <p className="text-muted-foreground">Còn thiếu {missing(prog.up)} để lên hạng {tierLabel(prog.next!.id)} (cần đạt cả hai).</p>
+
+        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] opacity-70">
+          <span className="h-px flex-1 bg-current/25" />
+          Kỳ này đến {formatDate(end.toISOString())}
+          <span className="h-px flex-1 bg-current/25" />
+        </div>
+
+        {bars.length > 0 && (
+          <div className="space-y-3">
+            {bars.map((b) => (
+              <div key={b.label}>
+                <div className="mb-1.5 flex items-end justify-between gap-2">
+                  <span className="flex items-center gap-1 text-xs opacity-80">
+                    {b.label}
+                    {b.done && <Check className="size-3.5" aria-label="Đã đạt" />}
+                  </span>
+                  <span className="tabular">
+                    <span className="font-display text-base font-bold">{b.value}</span>
+                    <span className="text-xs opacity-70"> / {b.goal}</span>
+                  </span>
+                </div>
+                <div role="progressbar" aria-label={b.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(b.percent)} className="h-1.5 overflow-hidden rounded-full bg-current/20">
+                  <div className="h-full rounded-full bg-current transition-[width] duration-500" style={{ width: `${b.percent}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
         )}
-        {customer.skipCloseCycleId && <p className="text-muted-foreground">Bạn mới tham gia nên kỳ đầu tiên được kéo dài đến hết kỳ kế tiếp.</p>}
-      </div>
-      {onDetails && (
-        <div className="flex justify-end border-t border-border pt-2">
-          <button type="button" onClick={onDetails} className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary hover:underline">
-            Chi tiết <ChevronRight className="size-3.5" />
-          </button>
+
+        <div className="space-y-1 text-xs leading-relaxed">
+          {prog.keep ? (
+            prog.keep.met ? (
+              <p className="font-medium">Bạn đã đủ điều kiện duy trì hạng {tierLabel(customer.tier)} cho kỳ sau.</p>
+            ) : (
+              <p className="opacity-90">
+                Cần thêm <b>{missing(prog.keep)}</b> để duy trì hạng {tierLabel(customer.tier)} sau ngày {formatDate(end.toISOString())}.
+              </p>
+            )
+          ) : (
+            prog.up && (
+              <p className="opacity-90">
+                Còn thiếu <b>{missing(prog.up)}</b> để lên hạng {tierLabel(prog.next!.id)} (cần đạt cả hai).
+              </p>
+            )
+          )}
+          {customer.skipCloseCycleId && <p className="opacity-75">Bạn mới tham gia nên kỳ đầu tiên được kéo dài đến hết kỳ kế tiếp.</p>}
         </div>
-      )}
+
+        {onDetails && (
+          <div className="flex justify-end border-t border-current/20 pt-3">
+            <button type="button" onClick={onDetails} className="inline-flex items-center gap-0.5 rounded-full text-xs font-semibold tracking-wide underline-offset-4 hover:underline">
+              Chi tiết <ChevronRight className="size-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

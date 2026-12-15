@@ -4,6 +4,7 @@ import { ArrowLeft, Bell, Gift, Home, Star, Ticket, UserRound } from "lucide-rea
 import { AccountScreen } from "@/components/app/AccountScreen";
 import { HomeScreen } from "@/components/app/HomeScreen";
 import { MyOffersScreen } from "@/components/app/MyOffersScreen";
+import { OrderHistoryScreen } from "@/components/app/OrderHistoryScreen";
 import { OffersScreen } from "@/components/app/OffersScreen";
 import { PhoneSheet } from "@/components/app/PhoneSheet";
 import { RewardsScreen } from "@/components/app/RewardsScreen";
@@ -13,12 +14,13 @@ import { useLoyalty, useSignedInCustomer } from "@/lib/loyalty/store";
 import type { AppNotification } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
-type Tab = "home" | "offers" | "mine" | "points" | "account";
+type Tab = "home" | "offers" | "mine" | "points" | "account" | "orders";
 const TITLES: Record<Tab, string> = {
   home: "MLS Beauty & Care",
   offers: "Ưu đãi",
   mine: "Ưu đãi của tôi",
   points: "Điểm thưởng của tôi",
+  orders: "Lịch sử đơn hàng",
   account: "Tài khoản",
 };
 const NAV: { id: Tab; label: string; icon: typeof Home }[] = [
@@ -32,16 +34,7 @@ const NAV: { id: Tab; label: string; icon: typeof Home }[] = [
 export function CustomerApp() {
   const { state, actions } = useLoyalty();
   const customer = useSignedInCustomer();
-  const [tab, setTabRaw] = useState<Tab>("home");
-  const [pointsView, setPointsView] = useState<"points" | "orders">("points");
-  const setTab = (t: Tab) => {
-    setPointsView("points");
-    setTabRaw(t);
-  };
-  const openOrderHistory = () => {
-    setPointsView("orders");
-    setTabRaw("points");
-  };
+  const [tab, setTab] = useState<Tab>("home");
   const [showInbox, setShowInbox] = useState(false);
   const [banner, setBanner] = useState<AppNotification | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -141,11 +134,12 @@ export function CustomerApp() {
 
             {/* Content */}
             <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-none">
-              {tab === "home" && <HomeScreen go={setTab} onOrderHistory={openOrderHistory} />}
+              {tab === "home" && <HomeScreen go={setTab} onOrderHistory={() => setTab("orders")} />}
               {tab === "offers" && <OffersScreen onViewMine={() => setTab("mine")} />}
               {tab === "mine" && <MyOffersScreen onBrowse={() => setTab("offers")} />}
-              {tab === "points" && <RewardsScreen initialView={pointsView} onRedeem={() => setTab("offers")} />}
+              {tab === "points" && <RewardsScreen onRedeem={() => setTab("offers")} />}
               {tab === "account" && <AccountScreen />}
+              {tab === "orders" && <OrderHistoryScreen />}
             </div>
 
             {/* Bottom nav */}
@@ -154,9 +148,9 @@ export function CustomerApp() {
                 <button
                   key={n.id}
                   onClick={() => setTab(n.id)}
-                  className={cn("flex flex-col items-center gap-0.5 py-1 text-[11px]", tab === n.id ? "font-semibold text-primary" : "text-muted-foreground")}
+                  className={cn("flex flex-col items-center gap-0.5 py-1 text-[11px]", (tab === "orders" ? "home" : tab) === n.id ? "font-semibold text-primary" : "text-muted-foreground")}
                 >
-                  <n.icon className={cn("size-5", tab === n.id && "fill-primary/15")} />
+                  <n.icon className={cn("size-5", (tab === "orders" ? "home" : tab) === n.id && "fill-primary/15")} />
                   {n.label}
                 </button>
               ))}
