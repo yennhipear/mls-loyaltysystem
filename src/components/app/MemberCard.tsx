@@ -35,8 +35,8 @@ export function TierProgressCard({ customer, onDetails }: { customer: Customer; 
   return (
     <section aria-label="Tiến trình hạng" className={cn("relative overflow-hidden rounded-3xl shadow-elevated", tierCardClass[customer.tier])}>
       {/* soft light and hairline frame, like an embossed membership card */}
-      <div className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-background/55 blur-2xl" />
-      <div className="pointer-events-none absolute -bottom-24 -left-10 size-56 rounded-full bg-background/40 blur-2xl" />
+      <div className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-background/15 blur-2xl" />
+      <div className="pointer-events-none absolute -bottom-24 -left-10 size-56 rounded-full bg-background/10 blur-2xl" />
       <div className="pointer-events-none absolute inset-1.5 rounded-[1.25rem] border border-current/20" />
 
       <div className="relative space-y-4 p-5">
@@ -52,51 +52,54 @@ export function TierProgressCard({ customer, onDetails }: { customer: Customer; 
           <div className="grid size-11 shrink-0 place-items-center rounded-full border border-current/35 bg-background/10 font-display text-sm font-bold">{initials}</div>
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] opacity-70">
-          <span className="h-px flex-1 bg-current/25" />
-          Kỳ này đến {formatDate(end.toISOString())}
-          <span className="h-px flex-1 bg-current/25" />
-        </div>
-
-        {bars.length > 0 && (
-          <div className="space-y-3">
-            {bars.map((b) => (
-              <div key={b.label}>
-                <div className="mb-1.5 flex items-end justify-between gap-2">
-                  <span className="flex items-center gap-1 text-xs opacity-80">
-                    {b.label}
-                    {b.done && <Check className="size-3.5" aria-label="Đã đạt" />}
-                  </span>
-                  <span className="tabular">
-                    <span className="font-display text-base font-bold">{b.value}</span>
-                    <span className="text-xs opacity-70"> / {b.goal}</span>
-                  </span>
-                </div>
-                <div role="progressbar" aria-label={b.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(b.percent)} className="h-1.5 overflow-hidden rounded-full bg-current/20">
-                  <div className="h-full rounded-full bg-current transition-[width] duration-500" style={{ width: `${b.percent}%` }} />
-                </div>
-              </div>
-            ))}
+        {/* white tracking panel: the numbers stay readable on any tier colour */}
+        <div className="rounded-2xl bg-card p-4 text-foreground shadow-soft ring-1 ring-foreground/10">
+          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            Kỳ này đến {formatDate(end.toISOString())}
+            <span className="h-px flex-1 bg-border" />
           </div>
-        )}
 
-        <div className="space-y-1 text-xs leading-relaxed">
-          {prog.keep ? (
-            prog.keep.met ? (
-              <p className="font-medium">Bạn đã đủ điều kiện duy trì hạng {tierLabel(customer.tier)} cho kỳ sau.</p>
-            ) : (
-              <p className="opacity-90">
-                Cần thêm <b>{missing(prog.keep)}</b> để duy trì hạng {tierLabel(customer.tier)} sau ngày {formatDate(end.toISOString())}.
-              </p>
-            )
-          ) : (
-            prog.up && (
-              <p className="opacity-90">
-                Còn thiếu <b>{missing(prog.up)}</b> để lên hạng {tierLabel(prog.next!.id)} (cần đạt cả hai).
-              </p>
-            )
+          {bars.length > 0 && (
+            <div className="mt-3 space-y-3">
+              {bars.map((b) => (
+                <div key={b.label}>
+                  <div className="mb-1.5 flex items-end justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">{b.label}</span>
+                    <span className="tabular text-right leading-tight">
+                      <span className="block font-display text-sm font-bold text-foreground">
+                        {b.value}
+                        {b.done && <Check className="ml-1 inline size-3.5 align-[-1px] text-primary" aria-label="Đã đạt" />}
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground">mục tiêu {b.goal}</span>
+                    </span>
+                  </div>
+                  <div role="progressbar" aria-label={b.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(b.percent)} className="h-1.5 overflow-hidden rounded-full bg-foreground/10">
+                    <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${b.percent}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
-          {customer.skipCloseCycleId && <p className="opacity-75">Bạn mới tham gia nên kỳ đầu tiên được kéo dài đến hết kỳ kế tiếp.</p>}
+
+          <div className="mt-3 space-y-1 text-xs leading-relaxed text-foreground">
+            {prog.keep ? (
+              prog.keep.met ? (
+                <p className="font-medium">Bạn đã đủ điều kiện duy trì hạng {tierLabel(customer.tier)} cho kỳ sau.</p>
+              ) : (
+                <p>
+                  Cần thêm <b className="text-primary">{missing(prog.keep)}</b> để duy trì hạng {tierLabel(customer.tier)} sau ngày {formatDate(end.toISOString())}.
+                </p>
+              )
+            ) : (
+              prog.up && (
+                <p>
+                  Còn thiếu <b className="text-primary">{missing(prog.up)}</b> để lên hạng {tierLabel(prog.next!.id)} (cần đạt cả hai).
+                </p>
+              )
+            )}
+            {customer.skipCloseCycleId && <p className="text-muted-foreground">Bạn mới tham gia nên kỳ đầu tiên được kéo dài đến hết kỳ kế tiếp.</p>}
+          </div>
         </div>
 
         {onDetails && (
