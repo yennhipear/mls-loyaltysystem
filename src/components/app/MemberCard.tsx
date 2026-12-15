@@ -1,3 +1,5 @@
+import { ChevronRight } from "lucide-react";
+
 import { tierCardClass, TierBadge } from "@/components/loyalty/TierBadge";
 import { Progress } from "@/components/ui/progress";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
@@ -6,14 +8,18 @@ import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { Customer } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
-/** Rank progress for the current cycle: both conditions, what is missing, and when the cycle ends. */
-export function TierProgressCard({ customer }: { customer: Customer }) {
+/**
+ * Home card: progress towards KEEPING the current rank for the next cycle (not towards the next rank).
+ * A Thành viên has nothing to keep, so the card shows the way to the first rank instead.
+ */
+export function TierProgressCard({ customer, onDetails }: { customer: Customer; onDetails?: () => void }) {
   const { state } = useLoyalty();
   const now = useNow();
   const prog = tierProgress(customer, state.settings.tierRules);
   const end = effectiveCycleEnd(customer, now);
-  const target = prog.next ?? prog.current;
-  const need = prog.up ?? prog.keep;
+  const keeping = prog.keep !== null;
+  const target = keeping ? prog.current : prog.next;
+  const need = prog.keep ?? prog.up;
   const missing = (n: { ordersRemaining: number; spendRemaining: number }) =>
     [n.ordersRemaining > 0 ? `${n.ordersRemaining} đơn hợp lệ` : "", n.spendRemaining > 0 ? `chi tiêu ${formatVND(n.spendRemaining)}` : ""].filter(Boolean).join(" và ");
 
@@ -21,12 +27,12 @@ export function TierProgressCard({ customer }: { customer: Customer }) {
     <section aria-label="Tiến trình hạng" className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-soft">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="font-display text-sm font-bold">{prog.next ? `Tiến trình lên hạng ${tierLabel(prog.next.id)}` : `Tiến trình giữ hạng ${tierLabel(prog.current.id)}`}</h3>
+          <h3 className="font-display text-sm font-bold">{keeping ? `Tiến trình duy trì hạng ${tierLabel(customer.tier)}` : `Tiến trình lên hạng ${tierLabel(prog.next!.id)}`}</h3>
           <p className="text-xs text-muted-foreground">Kỳ này kết thúc ngày {formatDate(end.toISOString())}</p>
         </div>
         <TierBadge tier={customer.tier} />
       </div>
-      {need && (
+      {need && target && (
         <div className="space-y-2">
           <div>
             <div className="mb-1 flex justify-between text-xs">
@@ -49,17 +55,26 @@ export function TierProgressCard({ customer }: { customer: Customer }) {
         </div>
       )}
       <div className="space-y-1 text-xs">
-        {prog.up && <p>{missing(prog.up) ? `Còn thiếu ${missing(prog.up)} để lên hạng ${tierLabel(prog.next!.id)} (cần đạt cả hai).` : ""}</p>}
-        {prog.keep &&
-          (prog.keep.met ? (
-            <p className="text-success">Bạn đã đủ điều kiện giữ hạng {tierLabel(customer.tier)} cho kỳ sau.</p>
+        {prog.keep ? (
+          prog.keep.met ? (
+            <p className="text-success">Bạn đã đủ điều kiện duy trì hạng {tierLabel(customer.tier)} cho kỳ sau.</p>
           ) : (
             <p className="text-muted-foreground">
-              Để giữ hạng {tierLabel(customer.tier)} sau ngày {formatDate(end.toISOString())}, bạn cần thêm {missing(prog.keep)}.
+              Để duy trì hạng {tierLabel(customer.tier)} sau ngày {formatDate(end.toISOString())}, bạn cần thêm {missing(prog.keep)}.
             </p>
-          ))}
+          )
+        ) : (
+          prog.up && <p className="text-muted-foreground">Còn thiếu {missing(prog.up)} để lên hạng {tierLabel(prog.next!.id)} (cần đạt cả hai).</p>
+        )}
         {customer.skipCloseCycleId && <p className="text-muted-foreground">Bạn mới tham gia nên kỳ đầu tiên được kéo dài đến hết kỳ kế tiếp.</p>}
       </div>
+      {onDetails && (
+        <div className="flex justify-end border-t border-border pt-2">
+          <button type="button" onClick={onDetails} className="inline-flex items-center gap-0.5 text-xs font-semibold text-primary hover:underline">
+            Chi tiết <ChevronRight className="size-3.5" />
+          </button>
+        </div>
+      )}
     </section>
   );
 }

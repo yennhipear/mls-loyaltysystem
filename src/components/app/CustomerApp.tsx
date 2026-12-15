@@ -32,7 +32,16 @@ const NAV: { id: Tab; label: string; icon: typeof Home }[] = [
 export function CustomerApp() {
   const { state, actions } = useLoyalty();
   const customer = useSignedInCustomer();
-  const [tab, setTab] = useState<Tab>("home");
+  const [tab, setTabRaw] = useState<Tab>("home");
+  const [pointsView, setPointsView] = useState<"points" | "orders">("points");
+  const setTab = (t: Tab) => {
+    setPointsView("points");
+    setTabRaw(t);
+  };
+  const openOrderHistory = () => {
+    setPointsView("orders");
+    setTabRaw("points");
+  };
   const [showInbox, setShowInbox] = useState(false);
   const [banner, setBanner] = useState<AppNotification | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -132,10 +141,10 @@ export function CustomerApp() {
 
             {/* Content */}
             <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-none">
-              {tab === "home" && <HomeScreen go={setTab} />}
+              {tab === "home" && <HomeScreen go={setTab} onOrderHistory={openOrderHistory} />}
               {tab === "offers" && <OffersScreen onViewMine={() => setTab("mine")} />}
               {tab === "mine" && <MyOffersScreen onBrowse={() => setTab("offers")} />}
-              {tab === "points" && <RewardsScreen onRedeem={() => setTab("offers")} />}
+              {tab === "points" && <RewardsScreen initialView={pointsView} onRedeem={() => setTab("offers")} />}
               {tab === "account" && <AccountScreen />}
             </div>
 

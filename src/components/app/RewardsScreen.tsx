@@ -14,11 +14,11 @@ const TX_LABEL: Record<PointTxType, string> = { earn: "Tích điểm", redeem: "
 const PAGE = 10;
 
 /** Points wallet, point history and order history of the signed-in customer. */
-export function RewardsScreen({ onRedeem }: { onRedeem: () => void }) {
+export function RewardsScreen({ onRedeem, initialView = "points" }: { onRedeem: () => void; initialView?: "points" | "orders" }) {
   const { state } = useLoyalty();
   const customer = useActiveCustomer();
   const now = useNow();
-  const [view, setView] = useState<"points" | "orders">("points");
+  const [view, setView] = useState<"points" | "orders">(initialView);
   const [filter, setFilter] = useState<HistoryFilter>("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);

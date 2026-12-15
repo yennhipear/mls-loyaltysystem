@@ -1,11 +1,11 @@
 import { AlertTriangle, Gift, QrCode, Ticket, Wallet } from "lucide-react";
 
-import { MemberCard, TierProgressCard } from "@/components/app/MemberCard";
+import { TierProgressCard } from "@/components/app/MemberCard";
 import { FauxQr } from "@/components/app/PhoneSheet";
 import { isBirthdayMonth, myOfferState } from "@/lib/loyalty/engine";
 import { useActiveCustomer, useLoyalty, useNow } from "@/lib/loyalty/store";
 
-export function HomeScreen({ go }: { go: (tab: "offers" | "mine" | "points") => void }) {
+export function HomeScreen({ go, onOrderHistory }: { go: (tab: "offers" | "mine" | "points") => void; onOrderHistory: () => void }) {
   const { state } = useLoyalty();
   const customer = useActiveCustomer();
   const now = useNow();
@@ -19,9 +19,7 @@ export function HomeScreen({ go }: { go: (tab: "offers" | "mine" | "points") => 
         <h2 className="font-display text-2xl font-extrabold">{firstName} 🌿</h2>
       </div>
 
-      <MemberCard customer={customer} compact />
-
-      <TierProgressCard customer={customer} />
+      <TierProgressCard customer={customer} onDetails={onOrderHistory} />
 
       {customer.balance < 0 && (
         <div className="flex gap-2 rounded-2xl border border-destructive/30 bg-destructive/10 p-3 text-xs">
