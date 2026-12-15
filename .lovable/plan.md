@@ -3,6 +3,8 @@
 ## Quy định đã chốt
 - Không dùng chung coupon và voucher trên cùng một hoá đơn; mỗi hoá đơn tối đa 1 coupon.
 - Khách dùng voucher tại quầy mà không cần mua hàng.
+- Trả hàng trừ rổ điểm theo FIFO.
+- Hạ hạng theo BR-42: hạng bảo lưu chỉ đổi khi chốt kỳ; hạng đạt thêm trong kỳ có thể bị thu hồi ngay.
 - POS có nút "Đổi quà bằng voucher": quét voucher của khách, không tạo hoá đơn; quét thành công thì voucher trong "Ưu đãi của tôi" trên App chuyển sang "Đã dùng".
 
 ## Thứ tự thực hiện
@@ -22,8 +24,8 @@
 
 ### Đợt 3 — Trả hàng
 - Tiền hoàn phân bổ giảm giá theo tỷ lệ, làm tròn xuống đến đồng; điểm thu hồi = điểm đã tích − điểm của phần tiền còn lại (ví dụ 837.000đ, hoàn 153.498đ → thu hồi 154 điểm).
-- Trừ rổ của hoá đơn gốc trước, rồi rổ mới nhất; thiếu thì ghi âm.
-- Giảm chi tiêu và số đơn (tối đa một lần mỗi hoá đơn); thu hồi ngay hạng đạt trong kỳ, không thấp hơn hạng bảo lưu.
+- Trừ điểm theo FIFO: rổ cũ nhất trước; thiếu thì ghi âm (theo quyết định của bạn, không theo BR-12).
+- Giảm chi tiêu và số đơn (tối đa một lần mỗi hoá đơn); theo BR-42, hạng đạt thêm trong kỳ bị thu hồi ngay khi không còn đủ điều kiện; hạng bảo lưu chỉ đổi khi chốt kỳ.
 - Trả hàng đến trước giao dịch tích điểm đang chờ thì giữ lại xử lý sau.
 
 ### Đợt 4 — Ưu đãi và "Đổi quà bằng voucher"
@@ -41,17 +43,18 @@
 - Quét hết hạn rổ tháng, chỉ trừ phần còn lại, chạy lại không xử lý trùng.
 - Thay bảng "Hết hạn điểm" bằng rổ tháng, điểm còn lại, ngày hết hạn, kết quả xử lý.
 
-### Đợt 6 — Rủi ro và điều chỉnh điểm
+### Đợt 6 — Quản lý rủi ro
 - Gắn cờ khách dùng ưu đãi hạng cao rồi trả hàng làm mất hạng; Quản trị xem bằng chứng, gỡ cờ hoặc hạn chế, bắt buộc lý do, không tự khoá tài khoản.
-- Cộng/trừ điểm thủ công; trên 5.000 điểm cần người quản trị thứ hai duyệt.
 - Nhật ký ghi người thực hiện và giá trị trước/sau.
 
 ### Đợt 7 — App, đăng ký, thông báo
-- Lịch sử đơn hàng riêng; lịch sử điểm có nhóm "Trừ điểm" và "Điều chỉnh", xem tiếp giao dịch cũ.
+- Lịch sử đơn hàng riêng; lịch sử điểm có nhóm "Trừ điểm", xem tiếp giao dịch cũ.
 - Đăng ký yêu cầu đồng ý chính sách dữ liệu; OTP hết hạn 5 phút, sai 5 lần thì khoá 15 phút (mô phỏng).
 - Cài đặt thông báo theo loại của bản 4.0; nhắc hết hạn điểm 7 và 1 ngày, nhắc giữ hạng 14 và 3 ngày.
 
 ## Ngoài phạm vi đợt này
+BR-38 (điều chỉnh điểm thủ công và duyệt bởi người quản trị thứ hai) được để lại phase sau.
+
 Đăng nhập thật, SMS OTP, dữ liệu dùng chung nhiều thiết bị và lịch chạy tự động (Đợt 8) cần Lovable Cloud và sẽ là một kế hoạch riêng. Prototype tiếp tục lưu dữ liệu demo trong trình duyệt.
 
 ## Chi tiết kỹ thuật
