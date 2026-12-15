@@ -63,3 +63,8 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Đồng nhất nút Chọn và tài khoản App khi nhận diện khách
 - [x] Ưu đãi theo khách trên hoá đơn, từ chối mã của người khác
 - [x] Kiểm thử tìm tên, SĐT/mã, hai tab và thanh toán
+
+## POS: quét mã vạch, tồn kho và doanh số ngày
+- [x] Nhập sản phẩm bằng mã vạch hoặc chọn trên lưới
+- [x] Hiển thị số tồn kho, làm mờ và khoá sản phẩm hết hàng, không vượt quá tồn kho
+- [x] Tóm tắt doanh số hôm nay cho POS

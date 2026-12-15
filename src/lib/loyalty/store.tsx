@@ -5,7 +5,7 @@ import { createSeedState } from "./seed";
 import type { Customer, LoyaltyState, Settings, TierRules } from "./types";
 
 /** Bumped whenever the data model/seed changes (v11: expanded, paginated POS catalog) so old demo data is not reused. */
-export const STORAGE_KEY = "mls-loyalty-prototype-v11";
+export const STORAGE_KEY = "mls-loyalty-prototype-v12";
 
 export function createStore() {
   let state: LoyaltyState = createSeedState();

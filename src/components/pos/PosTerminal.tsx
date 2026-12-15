@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BarChart3,
   CakeSlice,
   CheckCircle2,
   ChevronLeft,
@@ -12,6 +13,7 @@ import {
   Plus,
   QrCode,
   Receipt,
+  ScanBarcode,
   Search,
   ShieldCheck,
   ShoppingBag,
@@ -25,6 +27,7 @@ import {
 
 import { FauxQr } from "@/components/app/PhoneSheet";
 import { GiftVoucherDialog } from "@/components/pos/GiftVoucherDialog";
+import { SalesSummaryDialog } from "@/components/pos/SalesSummaryDialog";
 import { ReturnDialog } from "@/components/pos/ReturnDialog";
 import { ScanOfferDialog } from "@/components/pos/ScanOfferDialog";
 import { TierBadge } from "@/components/loyalty/TierBadge";
@@ -48,7 +51,7 @@ import {
   type RegisterError,
 } from "@/lib/loyalty/engine";
 import { PRODUCT_CATEGORIES, PRODUCTS, type ProductCategory } from "@/lib/loyalty/seed";
-import { getCatalogPage, isProductSortOption, PRODUCT_SORT_OPTIONS, sortCatalogProducts, type ProductSortOption } from "@/lib/pos/catalog";
+import { clampCartQty, findProductByBarcode, getCatalogPage, isProductSortOption, PRODUCT_SORT_OPTIONS, sortCatalogProducts, stockOnHand, type ProductSortOption } from "@/lib/pos/catalog";
 
 /** Category tints in the botanical palette (sage, apricot, clay, moss…). */
 const CATEGORY_TINT: Record<ProductCategory, string> = {
@@ -117,10 +120,14 @@ export function PosTerminal() {
   const [applied, setApplied] = useState<CustomerOffer[]>([]);
   const [scanOpen, setScanOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [barcode, setBarcode] = useState("");
+  const [scanNote, setScanNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const member = memberId ? state.customers.find((c) => c.id === memberId) ?? null : null;
   const identifierMatches = searchCustomersByIdentifier(state, query);
   const productListRef = useRef<HTMLDivElement>(null);
+  const stock = useMemo(() => stockOnHand(PRODUCTS, state.invoices), [state.invoices]);
   const visibleProducts = useMemo(() => {
     const categoryProducts = categoryFilter === "all" ? PRODUCTS : PRODUCTS.filter((product) => product.category === categoryFilter);
     return sortCatalogProducts(categoryProducts, state.invoices, sortOption);
@@ -250,11 +257,34 @@ export function PosTerminal() {
 
   function changeQty(id: string, delta: number) {
     setCart((c) => {
-      const q = Math.max(0, (c[id] ?? 0) + delta);
+      // After payment the sale is already off the shelf, so the paid invoice keeps its quantities
+      const q = clampCartQty((c[id] ?? 0) + delta, result ? Infinity : stock.get(id) ?? 0);
       const next = { ...c, [id]: q };
       if (q === 0) delete next[id];
       return next;
     });
+  }
+
+  function scanBarcode() {
+    const code = barcode.trim();
+    if (!code) return;
+    const product = findProductByBarcode(PRODUCTS, code);
+    setBarcode("");
+    if (!product) {
+      setScanNote({ ok: false, text: `Không tìm thấy sản phẩm có mã vạch ${code}.` });
+      return;
+    }
+    const onHand = stock.get(product.id) ?? 0;
+    if (onHand === 0) {
+      setScanNote({ ok: false, text: `${product.name} đã hết hàng.` });
+      return;
+    }
+    if ((cart[product.id] ?? 0) >= onHand) {
+      setScanNote({ ok: false, text: `${product.name} chỉ còn ${onHand} sản phẩm trong kho.` });
+      return;
+    }
+    changeQty(product.id, 1);
+    setScanNote({ ok: true, text: `Đã thêm ${product.name} · ${formatVND(product.price)}` });
   }
 
   function removeAppliedOffer(offer: CustomerOffer) {
@@ -303,6 +333,7 @@ export function PosTerminal() {
     setResult(null);
     setCart({});
     setApplied([]);
+    setScanNote(null);
     clearMember();
   }
 
@@ -318,6 +349,9 @@ export function PosTerminal() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="pos" onClick={() => setSummaryOpen(true)}>
+          <BarChart3 /> Doanh số hôm nay
+        </Button>
         <Button size="sm" variant="posAccent" onClick={() => setGiftOpen(true)} disabled={!!processing}>
           <Gift /> Đổi quà bằng voucher
         </Button>
@@ -351,6 +385,37 @@ export function PosTerminal() {
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-5 @3xl:grid-cols-[1fr_340px]">
         {/* Products */}
         <div ref={productListRef} className="min-h-0 overflow-y-auto scrollbar-none">
+          <form
+            className="mb-3 rounded-2xl border border-pos-border bg-pos-muted p-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              scanBarcode();
+            }}
+          >
+            <label htmlFor="pos-barcode" className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">
+              <ScanBarcode className="size-3.5" /> Quét mã vạch sản phẩm
+            </label>
+            <div className="flex gap-2">
+              <Input
+                id="pos-barcode"
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value)}
+                placeholder="Quét hoặc nhập mã vạch rồi nhấn Enter"
+                inputMode="numeric"
+                autoComplete="off"
+                disabled={!!result || !!processing}
+                className={cn(posInput, "font-mono")}
+              />
+              <Button type="submit" variant="posAccent" disabled={!barcode.trim() || !!result || !!processing}>
+                Thêm
+              </Button>
+            </div>
+            {scanNote && (
+              <p role="status" className={cn("mt-2 text-xs", scanNote.ok ? "text-success" : "font-medium text-destructive")}>
+                {scanNote.text}
+              </p>
+            )}
+          </form>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-pos-foreground/50">Sản phẩm</p>
@@ -403,25 +468,42 @@ export function PosTerminal() {
             ))}
           </div>
           <div className="grid grid-cols-2 gap-2 @lg:grid-cols-3 @5xl:grid-cols-4">
-            {catalogPage.items.map((p) => (
-              <Button
-                key={p.id}
-                variant="outline"
-                onClick={() => changeQty(p.id, 1)}
-                disabled={!!result || !!processing}
-                className={cn("group relative block h-auto whitespace-normal rounded-2xl p-3 text-left text-card-foreground transition hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:text-foreground disabled:opacity-50", CATEGORY_TINT[p.category] ?? "border-border bg-pos-muted", cart[p.id] && "ring-2 ring-primary", cart[p.id] && "border-primary bg-primary/10")}
-              >
-                <span className="text-2xl">{p.emoji}</span>
-                <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{p.name}</p>
-                <p className="mt-1 min-h-8 line-clamp-2 text-xs text-muted-foreground">{p.category}</p>
-                <p className="mt-1 font-display text-sm font-bold text-primary tabular">{formatVND(p.price)}</p>
-                {cart[p.id] && (
-                  <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                    {cart[p.id]}
-                  </span>
-                )}
-              </Button>
-            ))}
+            {catalogPage.items.map((p) => {
+              const onHand = stock.get(p.id) ?? 0;
+              const inCart = cart[p.id] ?? 0;
+              const soldOut = onHand === 0;
+              return (
+                <Button
+                  key={p.id}
+                  variant="outline"
+                  onClick={() => changeQty(p.id, 1)}
+                  disabled={soldOut || inCart >= onHand || !!result || !!processing}
+                  aria-label={`${p.name} — ${soldOut ? "hết hàng" : `còn ${onHand}`}`}
+                  className={cn(
+                    "group relative block h-auto whitespace-normal rounded-2xl p-3 text-left text-card-foreground transition hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:text-foreground",
+                    CATEGORY_TINT[p.category] ?? "border-border bg-pos-muted",
+                    inCart > 0 && "border-primary bg-primary/10 ring-2 ring-primary",
+                    soldOut ? "disabled:opacity-40 disabled:grayscale" : inCart >= onHand ? "disabled:opacity-100" : "disabled:opacity-50",
+                  )}
+                >
+                  <span className="text-2xl">{p.emoji}</span>
+                  <p className="mt-1 line-clamp-2 text-sm font-medium leading-snug">{p.name}</p>
+                  <p className="mt-1 min-h-8 line-clamp-2 text-xs text-muted-foreground">{p.category}</p>
+                  <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2">
+                    <span className="font-display text-sm font-bold text-primary tabular">{formatVND(p.price)}</span>
+                    <span className={cn("text-xs font-semibold tabular", soldOut ? "text-destructive" : onHand <= 5 ? "text-accent" : "text-muted-foreground")}>
+                      {soldOut ? "Hết hàng" : `Còn ${onHand}`}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-mono text-[10px] text-muted-foreground">{p.barcode}</p>
+                  {inCart > 0 && (
+                    <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                      {inCart}
+                    </span>
+                  )}
+                </Button>
+              );
+            })}
           </div>
           {catalogPage.pageCount > 1 && (
             <nav aria-label="Phân trang sản phẩm" className="mt-4 flex flex-wrap items-center justify-center gap-1.5 border-t border-pos-border pt-3">
@@ -704,7 +786,7 @@ export function PosTerminal() {
               <ShoppingBag className="size-3.5" /> Hoá đơn #{invoiceId}
             </p>
             <div className="min-h-[60px] flex-1 space-y-1.5 overflow-y-auto scrollbar-none">
-              {lines.length === 0 && <p className="py-4 text-center text-sm text-pos-foreground/40">Chạm sản phẩm để thêm vào giỏ</p>}
+              {lines.length === 0 && <p className="py-4 text-center text-sm text-pos-foreground/40">Quét mã vạch hoặc chạm sản phẩm để thêm vào hoá đơn</p>}
               {lines.map((l) => (
                 <div key={l.id} className="flex items-center gap-2 text-sm">
                   <span className="flex-1 truncate">{l.name}</span>
@@ -713,7 +795,7 @@ export function PosTerminal() {
                       <Minus className="size-3" />
                     </button>
                     <span className="w-5 text-center tabular">{l.qty}</span>
-                    <button onClick={() => changeQty(l.id, 1)} disabled={!!result} className="grid size-6 place-items-center rounded-md bg-pos-border" aria-label="Tăng">
+                    <button onClick={() => changeQty(l.id, 1)} disabled={!!result || l.qty >= (stock.get(l.id) ?? 0)} className="grid size-6 place-items-center rounded-md bg-pos-border disabled:opacity-40" aria-label="Tăng" title={l.qty >= (stock.get(l.id) ?? 0) ? "Đã hết số lượng trong kho" : undefined}>
                       <Plus className="size-3" />
                     </button>
                   </div>
@@ -827,6 +909,7 @@ export function PosTerminal() {
           if (c && !result) select(c, "UC-07 AF-06");
         }}
       />
+      <SalesSummaryDialog open={summaryOpen} onClose={() => setSummaryOpen(false)} />
       <GiftVoucherDialog open={giftOpen} onClose={() => setGiftOpen(false)} />
       <ScanOfferDialog
         open={scanOpen}

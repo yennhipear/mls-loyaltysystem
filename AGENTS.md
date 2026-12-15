@@ -24,5 +24,6 @@
 - A scanned offer is only held (`hold`) for an invoice and becomes `used` in `finalizeInvoiceOffers` at payment; the no-purchase voucher pickup is the separate `redeemVoucherGift` and never creates an invoice.
 - Seed data is produced by replaying sales, claims and returns through the engine, so demo numbers always satisfy the rules; change the replay, not the resulting totals.
 - POS catalog categories live on seeded products; category and sort controls are presentation-only, with best-selling order derived from net invoice quantities so catalog browsing never changes cart or loyalty calculations.
+- POS stock, barcode lookup and the daily sales summary are pure functions in `src/lib/pos/catalog.ts` derived from seeded products (`barcode`, opening `stock`) and `state.invoices`; stock on hand is never stored — a sale or return changes it without a second source of truth.
 
 - POS offer dialogs and validation use the invoice member ID, never the App active ID; selecting a member syncs the demo App and changing members removes unpaid applied offers — prevents cross-customer redemption.
