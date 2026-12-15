@@ -27,3 +27,5 @@
 - POS stock, barcode lookup and the daily sales summary are pure functions in `src/lib/pos/catalog.ts` derived from seeded products (`barcode`, opening `stock`) and `state.invoices`; stock on hand is never stored — a sale or return changes it without a second source of truth.
 
 - POS offer dialogs and validation use the invoice member ID, never the App active ID; selecting a member syncs the demo App and changing members removes unpaid applied offers — prevents cross-customer redemption.
+- Admin tab tables share `src/components/admin/AdminParts.tsx` (toolbar, filter select, pill, pager) and the pure display helpers in `src/lib/admin/views.ts` (offer/bucket/member status, period filter, paging; tested in `views.test.ts`) — every Admin list filters, labels and pages the same way, and no loyalty rule lives in a panel.
+- Each Admin tab is its own panel component under `src/components/admin/`, holding its own filter state; `src/routes/admin.tsx` is only the shell (KPIs + persistent tabs).

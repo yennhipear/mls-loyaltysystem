@@ -2,6 +2,8 @@ import { useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 
+import { EmptyRow, FilterSelect, SearchField, Toolbar } from "@/components/admin/AdminParts";
+import { textMatch } from "@/lib/admin/views";
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,6 +25,16 @@ export function RiskPanel() {
   const { state, actions } = useLoyalty();
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<"all" | RiskFlag["status"]>("all");
+  const count = (st: RiskFlag["status"]) => state.riskFlags.filter((f) => f.status === st).length;
+  const options = [["all", `Tất cả (${state.riskFlags.length})`], ...(Object.entries(STATUS) as [RiskFlag["status"], string][]).map(([k, v]) => [k, `${v} (${count(k)})`] as const)] as const;
+  const flags = state.riskFlags
+    .filter((f) => {
+      const c = state.customers.find((x) => x.id === f.customerId);
+      return (status === "all" || f.status === status) && textMatch(`${c?.name ?? ""} ${c?.phone ?? ""} ${c?.memberCode ?? ""} ${f.invoiceId}`, query);
+    })
+    .sort((a, b) => Number(b.status === "open") - Number(a.status === "open") || Date.parse(b.at) - Date.parse(a.at));
 
   function resolve(flag: RiskFlag, action: RiskAction) {
     const res = actions.resolveRiskFlag({ flagId: flag.id, action, reason: reasons[flag.id] ?? "", actor: "admin.01" });
@@ -42,8 +54,12 @@ export function RiskPanel() {
           Hệ thống gắn cờ khi khách đã dùng ưu đãi của hạng cao rồi trả hàng làm mất hạng đó. Tài khoản không bị khoá tự động và hoá đơn cũ không bị huỷ — Quản trị xem bằng chứng và quyết định.
         </p>
       </div>
-      {state.riskFlags.length === 0 && <p className="rounded-2xl bg-muted p-8 text-center text-sm text-muted-foreground">Chưa có tài khoản nào bị gắn cờ.</p>}
-      {state.riskFlags.map((f) => {
+      <Toolbar active={!!query || status !== "all"} onReset={() => { setQuery(""); setStatus("all"); }}>
+        <SearchField label="Tìm tài khoản bị gắn cờ" placeholder="Tên, SĐT, mã thành viên hoặc số hoá đơn…" value={query} onChange={setQuery} />
+        <FilterSelect label="Trạng thái xử lý" value={status} onChange={setStatus} options={options} />
+      </Toolbar>
+      {flags.length === 0 && <div className="rounded-xl border border-dashed border-border bg-card"><EmptyRow>{state.riskFlags.length === 0 ? "Chưa có tài khoản nào bị gắn cờ." : "Không có trường hợp phù hợp với bộ lọc."}</EmptyRow></div>}
+      {flags.map((f) => {
         const c = state.customers.find((x) => x.id === f.customerId);
         return (
           <article key={f.id} className="space-y-3 rounded-2xl border border-border bg-card p-4 shadow-soft">

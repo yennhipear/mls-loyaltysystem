@@ -1,39 +1,197 @@
 import { useState } from "react";
-import { Search } from "lucide-react";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ArrowLeftRight } from "lucide-react";
+
+import {
+  EmptyRow,
+  FilterSelect,
+  Pager,
+  PanelHeader,
+  Pill,
+  SearchField,
+  Toolbar,
+  type Tone,
+} from "@/components/admin/AdminParts";
+import { PERIOD_LABELS, inPeriod, paginate, textMatch, type Period } from "@/lib/admin/views";
 import { formatDateTime, formatPoints } from "@/lib/format";
-import { useLoyalty } from "@/lib/loyalty/store";
+import { useLoyalty, useNow } from "@/lib/loyalty/store";
+import type { PointTxType } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
-const LABELS = { earn: "Tích điểm", redeem: "Đổi điểm", reversal: "Trả hàng", expire: "Hết hạn" };
+const LABELS: Record<PointTxType, string> = {
+  earn: "Tích điểm",
+  redeem: "Đổi điểm",
+  reversal: "Trả hàng",
+  expire: "Hết hạn",
+};
+const TONE: Record<PointTxType, Tone> = {
+  earn: "success",
+  redeem: "accent",
+  reversal: "danger",
+  expire: "muted",
+};
+const TYPE_OPTIONS = [
+  ["all", "Tất cả giao dịch"],
+  ...(Object.entries(LABELS) as [PointTxType, string][]),
+] as const;
+const PERIOD_OPTIONS = Object.entries(PERIOD_LABELS) as [Period, string][];
+const SORT_OPTIONS = [
+  ["newest", "Mới nhất"],
+  ["oldest", "Cũ nhất"],
+  ["high", "Điểm cộng nhiều nhất"],
+  ["low", "Điểm trừ nhiều nhất"],
+] as const;
+type SortKey = (typeof SORT_OPTIONS)[number][0];
+const PAGE_SIZE = 15;
 
 export function TransactionsPanel() {
   const { state } = useLoyalty();
+  const now = useNow();
   const [query, setQuery] = useState("");
-  const [type, setType] = useState("all");
-  const rows = [...state.transactions].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  // Reconstruct historical balances backwards from the current balance, including the seed opening balance.
-  const balances = new Map(state.customers.map(c => [c.id, c.balance]));
-  const history = rows.map(tx => {
-    const balance = balances.get(tx.customerId);
-    if (balance !== undefined) balances.set(tx.customerId, balance - tx.points);
-    return { tx, balance, customer: state.customers.find(c => c.id === tx.customerId) };
-  }).filter(({ tx, customer }) => (type === "all" || tx.type === type) &&
-    `${customer?.name ?? ""} ${customer?.phone ?? ""} ${customer?.memberCode ?? ""} ${tx.title}`.toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi")));
+  const [type, setType] = useState<"all" | PointTxType>("all");
+  const [period, setPeriod] = useState<Period>("all");
+  const [sort, setSort] = useState<SortKey>("newest");
+  const [page, setPage] = useState(1);
 
-  return <section className="space-y-4">
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
-      <div className="relative min-w-0"><Search className="absolute left-3 top-3 size-4 text-muted-foreground" /><Input aria-label="Tìm giao dịch điểm" placeholder="Tên, SĐT, mã thành viên hoặc hoá đơn…" value={query} onChange={e => setQuery(e.target.value)} className="pl-10" /></div>
-      <Select value={type} onValueChange={setType}><SelectTrigger aria-label="Loại giao dịch"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Tất cả giao dịch</SelectItem>{Object.entries(LABELS).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent></Select>
-    </div>
-    <div className="admin-table-wrap"><table className="admin-table min-w-[850px]">
-      <thead><tr><th>Thời gian</th><th>Thành viên</th><th>Loại</th><th>Nội dung</th><th className="text-right">Điểm</th><th className="text-right">Số dư</th></tr></thead>
-      <tbody>{history.map(({ tx, customer, balance }) => <tr key={tx.id}>
-        <td className="whitespace-nowrap text-muted-foreground">{formatDateTime(tx.createdAt)}</td><td><p className="font-semibold">{customer?.name ?? "—"}</p><p className="mt-1 text-xs text-muted-foreground">{customer?.memberCode}</p></td><td className="whitespace-nowrap">{LABELS[tx.type]}</td><td className="text-muted-foreground">{tx.title}{tx.delayed && <span className="ml-2 text-xs text-warning-foreground">Đồng bộ bù</span>}</td>
-        <td className={cn("text-right font-semibold tabular", tx.points > 0 ? "text-success" : "text-destructive")}>{tx.points > 0 ? "+" : ""}{formatPoints(tx.points)}</td><td className="text-right tabular">{balance === undefined ? "—" : formatPoints(balance)}</td>
-      </tr>)}</tbody>
-    </table>{history.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Không có giao dịch phù hợp.</p>}</div>
-    <p className="text-xs text-muted-foreground">{history.length} giao dịch</p>
-  </section>;
+  const newestFirst = [...state.transactions].sort(
+    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+  );
+  // Reconstruct historical balances backwards from the current balance, including the seed opening balance.
+  const balances = new Map(state.customers.map((c) => [c.id, c.balance]));
+  const history = newestFirst
+    .map((tx) => {
+      const balance = balances.get(tx.customerId);
+      if (balance !== undefined) balances.set(tx.customerId, balance - tx.points);
+      return { tx, balance, customer: state.customers.find((c) => c.id === tx.customerId) };
+    })
+    .filter(
+      ({ tx, customer }) =>
+        (type === "all" || tx.type === type) &&
+        inPeriod(tx.createdAt, period, now) &&
+        textMatch(
+          `${customer?.name ?? ""} ${customer?.phone ?? ""} ${customer?.memberCode ?? ""} ${tx.title} ${tx.invoiceId ?? ""}`,
+          query,
+        ),
+    );
+  if (sort === "oldest") history.reverse();
+  if (sort === "high") history.sort((a, b) => b.tx.points - a.tx.points);
+  if (sort === "low") history.sort((a, b) => a.tx.points - b.tx.points);
+
+  const added = history.reduce((s, { tx }) => s + Math.max(0, tx.points), 0);
+  const removed = history.reduce((s, { tx }) => s + Math.min(0, tx.points), 0);
+  const view = paginate(history, page, PAGE_SIZE);
+  const active = !!query || type !== "all" || period !== "all" || sort !== "newest";
+  const set =
+    <T,>(fn: (v: T) => void) =>
+    (v: T) => {
+      fn(v);
+      setPage(1);
+    };
+
+  return (
+    <section className="min-w-0 space-y-4">
+      <PanelHeader
+        icon={ArrowLeftRight}
+        title="Giao dịch điểm"
+        description="Mọi lần cộng, trừ điểm của thành viên: tích điểm khi mua hàng, đổi quà, thu hồi khi trả hàng và hết hạn."
+      />
+      <Toolbar
+        active={active}
+        onReset={() => {
+          setQuery("");
+          setType("all");
+          setPeriod("all");
+          setSort("newest");
+          setPage(1);
+        }}
+      >
+        <SearchField
+          label="Tìm giao dịch điểm"
+          placeholder="Tên, SĐT, mã thành viên hoặc hoá đơn…"
+          value={query}
+          onChange={set(setQuery)}
+        />
+        <FilterSelect
+          label="Loại giao dịch"
+          value={type}
+          onChange={set(setType)}
+          options={TYPE_OPTIONS}
+        />
+        <FilterSelect
+          label="Thời gian"
+          value={period}
+          onChange={set(setPeriod)}
+          options={PERIOD_OPTIONS}
+        />
+        <FilterSelect label="Sắp xếp" value={sort} onChange={set(setSort)} options={SORT_OPTIONS} />
+      </Toolbar>
+      <dl className="grid grid-cols-3 gap-3 text-sm" aria-label="Tổng theo bộ lọc">
+        {(
+          [
+            ["Số giao dịch", history.length.toLocaleString("vi-VN"), ""],
+            ["Tổng điểm cộng", `+${formatPoints(added)}`, "text-success"],
+            ["Tổng điểm trừ", formatPoints(removed), "text-destructive"],
+          ] as const
+        ).map(([k, v, tone]) => (
+          <div key={k} className="rounded-xl border border-border bg-card px-4 py-3">
+            <dt className="text-[11px] text-muted-foreground">{k}</dt>
+            <dd className={cn("font-display text-lg font-extrabold tabular", tone)}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="admin-table-wrap">
+        <table className="admin-table min-w-[900px]">
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Thành viên</th>
+              <th>Loại</th>
+              <th>Nội dung</th>
+              <th className="text-right">Điểm</th>
+              <th className="text-right">Số dư sau</th>
+            </tr>
+          </thead>
+          <tbody>
+            {view.items.map(({ tx, customer, balance }) => (
+              <tr key={tx.id}>
+                <td className="whitespace-nowrap tabular text-muted-foreground">
+                  {formatDateTime(tx.createdAt)}
+                </td>
+                <td>
+                  <p className="font-semibold">{customer?.name ?? "—"}</p>
+                  <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                    {customer?.memberCode}
+                  </p>
+                </td>
+                <td>
+                  <Pill tone={TONE[tx.type]}>{LABELS[tx.type]}</Pill>
+                </td>
+                <td className="text-muted-foreground">
+                  {tx.title}
+                  {tx.delayed && (
+                    <Pill tone="warning" className="ml-2">
+                      Đồng bộ bù
+                    </Pill>
+                  )}
+                </td>
+                <td
+                  className={cn(
+                    "text-right font-semibold tabular",
+                    tx.points > 0 ? "text-success" : "text-destructive",
+                  )}
+                >
+                  {tx.points > 0 ? "+" : ""}
+                  {formatPoints(tx.points)}
+                </td>
+                <td className="text-right tabular">
+                  {balance === undefined ? "—" : formatPoints(balance)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {view.total === 0 && <EmptyRow>Không có giao dịch phù hợp với bộ lọc.</EmptyRow>}
+      </div>
+      <Pager label="Phân trang giao dịch" unit="giao dịch" {...view} onPage={setPage} />
+    </section>
+  );
 }

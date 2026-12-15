@@ -68,3 +68,10 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Nhập sản phẩm bằng mã vạch hoặc chọn trên lưới
 - [x] Hiển thị số tồn kho, làm mờ và khoá sản phẩm hết hàng, không vượt quá tồn kho
 - [x] Tóm tắt doanh số hôm nay cho POS
+
+## Nâng cấp trang Quản trị
+- [x] Bộ lọc, phân trang và nhãn trạng thái cho mọi tab (Giao dịch điểm, Thành viên, Kho ưu đãi, Chốt kỳ & hết hạn, Rủi ro, Nhật ký)
+- [x] Thành viên: bảng chi tiết hồ sơ khi bấm vào một dòng
+- [x] Kho ưu đãi: tách cột Bắt đầu – Kết thúc, sắp xếp lại các cột
+- [x] Form tạo/sửa voucher, coupon theo nhóm, có xem trước trực tiếp
+- [ ] Thiết kế lại Trang chủ và phần đầu trang (chờ làm sau khi bạn duyệt trang Quản trị)

@@ -1,14 +1,20 @@
 import { useState } from "react";
-import { CalendarClock, FastForward, Play, RotateCcw, Search } from "lucide-react";
+import { CalendarClock, FastForward, Play, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { EmptyRow, FilterSelect, Pager, Pill, SearchField, Toolbar, type Tone } from "@/components/admin/AdminParts";
+import { BUCKET_STATUS_LABELS, bucketStatus, paginate, textMatch, type BucketStatus } from "@/lib/admin/views";
 import { formatDate, formatPoints, formatTime } from "@/lib/format";
 import { bucketLabel, cycleById, daysUntilVN, nextCycle, startOfMonthVN, endOfMonthVN, type JobSummary } from "@/lib/loyalty/engine";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { PointBucket } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
+
+const STATUS_OPTIONS = [["all", "Tất cả trạng thái"], ...(Object.entries(BUCKET_STATUS_LABELS) as [BucketStatus, string][])] as const;
+const KIND_OPTIONS = [["all", "Tất cả rổ điểm"], ["monthly", "Rổ theo tháng"], ["legacy", "Điểm kế thừa"]] as const;
+const STATUS_TONE: Record<BucketStatus, Tone> = { valid: "success", soon: "warning", overdue: "danger", swept: "muted" };
+const PAGE_SIZE = 15;
 
 function describe(s: JobSummary) {
   if (s.failed) return "Tác vụ dừng giữa chừng — bấm “Chạy tác vụ ngay” để tiếp tục, phần đã xử lý không bị làm lại.";
@@ -26,6 +32,9 @@ export function ExpiryPanel() {
   const { state, actions } = useLoyalty();
   const now = useNow();
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | BucketStatus>("all");
+  const [kind, setKind] = useState<(typeof KIND_OPTIONS)[number][0]>("all");
+  const [page, setPage] = useState(1);
   const cycle = cycleById(state.settings.currentCycleId);
   const simulated = state.settings.clockOffsetMs !== 0;
 
@@ -34,16 +43,21 @@ export function ExpiryPanel() {
   const nextCycleStart = new Date(nextCycle(cycle).start.getTime() + 60_000);
 
   const status = (b: PointBucket) => {
-    if (b.sweptAt) return { label: `Đã xử lý ${formatDate(b.sweptAt)} · trừ ${formatPoints(b.expiredPoints ?? 0)}`, tone: "text-muted-foreground" };
-    const days = daysUntilVN(now, new Date(b.expiresAt));
-    if (days < 0) return { label: "Quá hạn — chờ tác vụ xử lý", tone: "text-destructive" };
-    if (days <= 7) return { label: `Còn ${days} ngày`, tone: "text-warning-foreground" };
-    return { label: "Còn hạn", tone: "text-success" };
+    const st = bucketStatus(b, now);
+    if (st === "swept") return `Đã xử lý ${formatDate(b.sweptAt ?? b.expiresAt)} · trừ ${formatPoints(b.expiredPoints ?? 0)}`;
+    if (st === "overdue") return "Quá hạn — chờ tác vụ xử lý";
+    if (st === "soon") return `Còn ${daysUntilVN(now, new Date(b.expiresAt))} ngày`;
+    return "Còn hạn";
   };
   const rows = state.buckets
     .map((b) => ({ b, customer: state.customers.find((c) => c.id === b.customerId) }))
-    .filter(({ customer }) => `${customer?.name ?? ""} ${customer?.phone ?? ""} ${customer?.memberCode ?? ""}`.toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi")))
+    .filter(({ b, customer }) =>
+      textMatch(`${customer?.name ?? ""} ${customer?.phone ?? ""} ${customer?.memberCode ?? ""}`, query) &&
+      (statusFilter === "all" || bucketStatus(b, now) === statusFilter) &&
+      (kind === "all" || (kind === "legacy") === (b.month === "legacy")))
     .sort((x, y) => x.b.expiresAt.localeCompare(y.b.expiresAt));
+  const view = paginate(rows, page, PAGE_SIZE);
+  const set = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); setPage(1); };
 
   return (
     <section className="space-y-6">
@@ -95,10 +109,11 @@ export function ExpiryPanel() {
       </div>
 
       <div className="space-y-4">
-        <div className="relative max-w-lg">
-          <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
-          <Input aria-label="Tìm rổ điểm" placeholder="Tìm theo tên, SĐT hoặc mã thành viên…" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-10" />
-        </div>
+        <Toolbar active={!!query || statusFilter !== "all" || kind !== "all"} onReset={() => { setQuery(""); setStatusFilter("all"); setKind("all"); setPage(1); }}>
+          <SearchField label="Tìm rổ điểm" placeholder="Tên, SĐT hoặc mã thành viên…" value={query} onChange={set(setQuery)} />
+          <FilterSelect label="Trạng thái rổ điểm" value={statusFilter} onChange={set(setStatusFilter)} options={STATUS_OPTIONS} />
+          <FilterSelect label="Loại rổ điểm" value={kind} onChange={set(setKind)} options={KIND_OPTIONS} />
+        </Toolbar>
         <div className="admin-table-wrap">
           <table className="admin-table min-w-[820px]">
             <thead>
@@ -112,8 +127,7 @@ export function ExpiryPanel() {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ b, customer }) => {
-                const st = status(b);
+              {view.items.map(({ b, customer }) => {
                 return (
                   <tr key={b.id}>
                     <td>
@@ -124,14 +138,15 @@ export function ExpiryPanel() {
                     <td className="text-right tabular text-muted-foreground">{formatPoints(b.earned)}</td>
                     <td className="text-right font-semibold tabular">{formatPoints(b.remaining)}</td>
                     <td className="whitespace-nowrap">{formatDate(b.expiresAt)}</td>
-                    <td className={cn("whitespace-nowrap text-xs font-medium", st.tone)}>{st.label}</td>
+                    <td><Pill tone={STATUS_TONE[bucketStatus(b, now)]}>{status(b)}</Pill></td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {rows.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">Chưa có rổ điểm phù hợp.</p>}
+          {view.total === 0 && <EmptyRow>Không có rổ điểm phù hợp với bộ lọc.</EmptyRow>}
         </div>
+        <Pager label="Phân trang rổ điểm" unit="rổ điểm" {...view} onPage={setPage} />
         <p className="text-xs text-muted-foreground">Điểm tích trong cùng một tháng hết hạn vào cuối tháng đó của năm sau. Đổi quà và trả hàng trừ rổ cũ nhất trước; chỉ phần còn lại mới bị trừ khi hết hạn.</p>
       </div>
     </section>
