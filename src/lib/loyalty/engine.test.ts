@@ -286,15 +286,39 @@ describe("UC-08 configure earn rate and tiers", () => {
 describe("UC-10 use offers at the counter", () => {
   const co = (s: LoyaltyState, code: string) => s.customerOffers.find((o) => o.code === code)!;
 
+  it("rejects Vy's offer on Khoa's invoice without consuming it", () => {
+    const s = seed();
+    s.activeCustomerId = "c1";
+    const res = redeemOfferAtPos(s, { customerId: "c2", code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    expect(!res.ok && res.reason).toBe("wrong_customer");
+    expect(co(res.state, "MLS-CPN30KVY").status).toBe("unused");
+    expect(res.state.customerOffers).toEqual(s.customerOffers);
+  });
+
+  it("uses Vy's offer for Vy even when the App has Khoa selected", () => {
+    const s = seed();
+    s.activeCustomerId = "c2";
+    const res = redeemOfferAtPos(s, { customerId: "c1", code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    expect(res.ok).toBe(true);
+    expect(co(res.state, "MLS-CPN30KVY").customerId).toBe("c1");
+    expect(co(res.state, "MLS-CPN30KVY").usedInvoiceId).toBe("B1");
+  });
+
+  it("does not apply an offer before selecting a member", () => {
+    const res = redeemOfferAtPos(seed(), { customerId: null, code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    expect(!res.ok && res.reason).toBe("no_customer");
+    expect(co(res.state, "MLS-CPN30KVY").status).toBe("unused");
+  });
+
   it("Main flow: valid coupon is applied and becomes Đã dùng", () => {
-    const res = redeemOfferAtPos(seed(), { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    const res = redeemOfferAtPos(seed(), { customerId: "c1", code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
     expect(res.ok).toBe(true);
     expect(co(res.state, "MLS-CPN30KVY").status).toBe("used");
     expect(co(res.state, "MLS-CPN30KVY").usedInvoiceId).toBe("B1");
   });
 
   it.each(["MLS-7KQ2X9PA", "MLS-CPN30KVY"])("cashier can remove scanned offer %s before payment and scan it again", (code) => {
-    const scanned = redeemOfferAtPos(seed(), { code, invoiceId: "B1", appliedIds: [] }, NOW);
+    const scanned = redeemOfferAtPos(seed(), { customerId: "c1", code, invoiceId: "B1", appliedIds: [] }, NOW);
     if (!scanned.ok) throw new Error("expected scan to succeed");
 
     const restored = unapplyOfferAtPos(scanned.state, { offerId: scanned.offer.id, invoiceId: "B1" }, NOW);
@@ -302,12 +326,12 @@ describe("UC-10 use offers at the counter", () => {
     expect(co(restored, code).usedAt).toBeUndefined();
     expect(co(restored, code).usedInvoiceId).toBeUndefined();
 
-    const rescanned = redeemOfferAtPos(restored, { code, invoiceId: "B2", appliedIds: [] }, NOW);
+    const rescanned = redeemOfferAtPos(restored, { customerId: "c1", code, invoiceId: "B2", appliedIds: [] }, NOW);
     expect(rescanned.ok).toBe(true);
   });
 
   it("does not restore an offer used for a different invoice", () => {
-    const scanned = redeemOfferAtPos(seed(), { code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [] }, NOW);
+    const scanned = redeemOfferAtPos(seed(), { customerId: "c1", code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [] }, NOW);
     if (!scanned.ok) throw new Error("expected scan to succeed");
 
     const unchanged = unapplyOfferAtPos(scanned.state, { offerId: scanned.offer.id, invoiceId: "B2" }, NOW);
@@ -316,13 +340,13 @@ describe("UC-10 use offers at the counter", () => {
   });
 
   it("BR-24: a QR code can only be used once", () => {
-    const first = redeemOfferAtPos(seed(), { code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [] }, NOW);
-    const second = redeemOfferAtPos(first.state, { code: "MLS-7KQ2X9PA", invoiceId: "B2", appliedIds: [] }, NOW);
+    const first = redeemOfferAtPos(seed(), { customerId: "c1", code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [] }, NOW);
+    const second = redeemOfferAtPos(first.state, { customerId: "c1", code: "MLS-7KQ2X9PA", invoiceId: "B2", appliedIds: [] }, NOW);
     expect(!second.ok && second.reason).toBe("used");
   });
 
   it("BR-05 / EF-01: expired offer is rejected and stays unused", () => {
-    const res = redeemOfferAtPos(seed(), { code: "MLS-HETHAN01", invoiceId: "B1", appliedIds: [] }, NOW);
+    const res = redeemOfferAtPos(seed(), { customerId: "c1", code: "MLS-HETHAN01", invoiceId: "B1", appliedIds: [] }, NOW);
     expect(!res.ok && res.reason).toBe("expired");
     expect(co(res.state, "MLS-HETHAN01").status).toBe("unused");
   });
@@ -330,17 +354,17 @@ describe("UC-10 use offers at the counter", () => {
   it("BR-22 / EF-02: a second coupon on the same invoice is rejected", () => {
     const first = claimOffer(seed(), "c1", "o8", NOW, "MLS-SECOND01");
     if (!first.ok) throw new Error("expected save");
-    const applied = redeemOfferAtPos(first.state, { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    const applied = redeemOfferAtPos(first.state, { customerId: "c1", code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
     if (!applied.ok) throw new Error("expected apply");
-    const res = redeemOfferAtPos(applied.state, { code: "MLS-SECOND01", invoiceId: "B1", appliedIds: [applied.offer.id] }, NOW);
+    const res = redeemOfferAtPos(applied.state, { customerId: "c1", code: "MLS-SECOND01", invoiceId: "B1", appliedIds: [applied.offer.id] }, NOW);
     expect(!res.ok && res.reason).toBe("second_coupon");
     expect(co(res.state, "MLS-SECOND01").status).toBe("unused");
   });
 
   it("PO: a gift voucher cannot be used on an invoice that already has a coupon", () => {
-    const applied = redeemOfferAtPos(seed(), { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    const applied = redeemOfferAtPos(seed(), { customerId: "c1", code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
     if (!applied.ok) throw new Error("expected apply");
-    const res = redeemOfferAtPos(applied.state, { code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [applied.offer.id] }, NOW);
+    const res = redeemOfferAtPos(applied.state, { customerId: "c1", code: "MLS-7KQ2X9PA", invoiceId: "B1", appliedIds: [applied.offer.id] }, NOW);
     expect(!res.ok && res.reason).toBe("mixed_offer");
     expect(co(res.state, "MLS-7KQ2X9PA").status).toBe("unused");
   });
@@ -348,13 +372,13 @@ describe("UC-10 use offers at the counter", () => {
   it("EF-03: Loyalty unreachable → offer is not marked used", () => {
     const s = seed();
     s.settings.loyaltyOffline = true;
-    const res = redeemOfferAtPos(s, { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    const res = redeemOfferAtPos(s, { customerId: "c1", code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
     expect(!res.ok && res.reason).toBe("offline");
     expect(co(res.state, "MLS-CPN30KVY").status).toBe("unused");
   });
 
   it("Unknown code is rejected", () => {
-    const res = redeemOfferAtPos(seed(), { code: "MLS-KHONGCO", invoiceId: "B1", appliedIds: [] }, NOW);
+    const res = redeemOfferAtPos(seed(), { customerId: "c1", code: "MLS-KHONGCO", invoiceId: "B1", appliedIds: [] }, NOW);
     expect(!res.ok && res.reason).toBe("not_found");
   });
 
@@ -366,7 +390,7 @@ describe("UC-10 use offers at the counter", () => {
   it("BR-29: the discount saved at claim time is used even if Admin edits the offer later", () => {
     const s = seed();
     s.offers = s.offers.map((o) => (o.id === "o10" ? { ...o, discount: { type: "amount", value: 99000 } } : o));
-    const res = redeemOfferAtPos(s, { code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
+    const res = redeemOfferAtPos(s, { customerId: "c1", code: "MLS-CPN30KVY", invoiceId: "B1", appliedIds: [] }, NOW);
     expect(res.ok && res.offer.discount?.value).toBe(30000);
   });
 });

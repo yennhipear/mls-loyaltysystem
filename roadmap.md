@@ -40,3 +40,8 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Khôi phục mã ưu đãi về chưa dùng khi gỡ trước thanh toán
 - [x] Kiểm thử thao tác gỡ và quét lại voucher/coupon
 - [x] POS: tra cứu khách bằng SĐT hoặc mã thành viên và chọn bằng nút “Chọn”
+
+## Đồng bộ khách hàng POS
+- [x] Đồng nhất nút Chọn và tài khoản App khi nhận diện khách
+- [x] Ưu đãi theo khách trên hoá đơn, từ chối mã của người khác
+- [x] Kiểm thử tìm tên, SĐT/mã, hai tab và thanh toán

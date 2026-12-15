@@ -832,6 +832,8 @@ export function couponDiscountAmount(d: CouponDiscount, subtotal: number): numbe
 export type UseOfferError =
   | "offline" // EF-03 — Loyalty unreachable, nothing marked used
   | "not_found"
+  | "no_customer"
+  | "wrong_customer"
   | "used" // EF-01 / BR-24
   | "expired" // EF-01 / BR-05
   | "second_coupon" // EF-02 / BR-22
@@ -847,7 +849,7 @@ export type UseOfferResult =
  */
 export function redeemOfferAtPos(
   state: LoyaltyState,
-  input: { code: string; invoiceId: string; appliedIds: string[] },
+  input: { code: string; invoiceId: string; customerId: string | null; appliedIds: string[] },
   now = new Date(),
 ): UseOfferResult {
   const code = input.code.trim().toUpperCase();
@@ -857,6 +859,12 @@ export function redeemOfferAtPos(
   const offer = state.customerOffers.find((o) => o.code.toUpperCase() === code);
   if (!offer) {
     return { ok: false, state: log(state, "UC-10 EF-01", `Mã ${code} không tồn tại — từ chối`, "warn", now), reason: "not_found" };
+  }
+  if (!input.customerId || !state.customers.some((c) => c.id === input.customerId)) {
+    return { ok: false, state, reason: "no_customer" };
+  }
+  if (offer.customerId !== input.customerId) {
+    return { ok: false, state: log(state, "POS", `Hoá đơn #${input.invoiceId}: ưu đãi không thuộc khách hàng đã chọn — từ chối`, "warn", now), reason: "wrong_customer" };
   }
   if (offer.status === "used") {
     return { ok: false, state: log(state, "UC-10 EF-01", `Mã ${code} đã dùng (hoá đơn #${offer.usedInvoiceId ?? "?"}) — từ chối (BR-24)`, "warn", now), reason: "used", offer };

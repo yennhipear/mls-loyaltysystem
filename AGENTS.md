@@ -19,3 +19,5 @@
 - Bump `STORAGE_KEY` in `store.tsx` whenever the seed or data model changes, so browsers don't load incompatible demo data.
 - Admin read-only transaction and expiry views live in separate panels; the expiry schedule is not a remaining-point ledger or an expiry processor, so never present original earnings as unspent expiring points.
 - POS catalog categories live on seeded products; category and sort controls are presentation-only, with best-selling order derived from net invoice quantities so catalog browsing never changes cart or loyalty calculations.
+
+- POS offer dialogs and validation use the invoice member ID, never the App active ID; selecting a member syncs the demo App and changing members removes unpaid applied offers — prevents cross-customer redemption.

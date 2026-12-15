@@ -142,7 +142,12 @@ export function PosTerminal() {
   }, [processing]);
 
   function select(c: Customer, ref = "FR-09") {
+    if (memberId !== c.id && !result) {
+      applied.forEach((offer) => actions.unapplyOfferAtPos({ offerId: offer.id, invoiceId }));
+      setApplied([]);
+    }
     setMemberId(c.id);
+    actions.setActiveCustomer(c.id);
     setLookup("found");
     setCandidates([]);
     setVerifyId(null);
@@ -199,8 +204,7 @@ export function PosTerminal() {
     const res = actions.register({ phone: regPhone, name: regName, ...(regBirthday ? { birthday: regBirthday } : {}), channel: "pos" });
     setRegBusy(false);
     if (res.ok) {
-      setMemberId(res.customer.id);
-      setLookup("found");
+      select(res.customer);
       setQuery(res.customer.phone);
       setRegError(null);
       setRegName("");
@@ -210,6 +214,10 @@ export function PosTerminal() {
   }
 
   function clearMember() {
+    if (!result) {
+      applied.forEach((offer) => actions.unapplyOfferAtPos({ offerId: offer.id, invoiceId }));
+      setApplied([]);
+    }
     setMemberId(null);
     setLookup("idle");
     setQuery("");
@@ -408,7 +416,7 @@ export function PosTerminal() {
                       </span>
                     </div>
                   </div>
-                  <button onClick={clearMember} disabled={!!result} className="text-pos-foreground/50 hover:text-pos-foreground" aria-label="Bỏ chọn khách">
+                  <button onClick={clearMember} disabled={!!result || !!processing} className="text-pos-foreground/50 hover:text-pos-foreground" aria-label="Bỏ chọn khách">
                     <X className="size-4" />
                   </button>
                 </div>
@@ -585,7 +593,7 @@ export function PosTerminal() {
                               className={cn(posInput, "h-8 text-xs")}
                             />
                             <Button type="submit" size="sm" variant="posAccent" disabled={verifyDigits.length < 3}>
-                              <ShieldCheck /> Xác thực
+                              <ShieldCheck /> Chọn
                             </Button>
                           </form>
                         )}
@@ -671,7 +679,7 @@ export function PosTerminal() {
                   </Button>
                 </div>
               ))}
-              <Button size="sm" variant="pos" className="w-full" onClick={() => setScanOpen(true)} disabled={!!result || !!processing}>
+              <Button size="sm" variant="pos" className="w-full" onClick={() => setScanOpen(true)} disabled={!member || !!result || !!processing}>
                 <QrCode /> Quét QR voucher / coupon
               </Button>
             </div>
@@ -735,6 +743,7 @@ export function PosTerminal() {
         open={scanOpen}
         onClose={() => setScanOpen(false)}
         invoiceId={invoiceId}
+        customerId={memberId}
         applied={applied}
         onApplied={(o) => setApplied((a) => [...a, o])}
       />

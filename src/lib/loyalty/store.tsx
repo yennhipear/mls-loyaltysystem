@@ -150,7 +150,7 @@ export function createStore() {
         return res;
       },
       /** UC-10 — POS scans an offer QR for the open invoice */
-      redeemOfferAtPos(input: { code: string; invoiceId: string; appliedIds: string[] }) {
+      redeemOfferAtPos(input: Parameters<typeof engine.redeemOfferAtPos>[1]) {
         const res = engine.redeemOfferAtPos(get(), input);
         set(res.state);
         return res;

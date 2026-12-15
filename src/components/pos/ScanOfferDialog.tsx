@@ -14,6 +14,10 @@ function errorText(reason: UseOfferError, offer: CustomerOffer | undefined, invo
   switch (reason) {
     case "offline":
       return "Không kết nối được Hệ thống Loyalty. Ưu đãi chưa bị đánh dấu “Đã dùng” — vui lòng thử quét lại.";
+    case "no_customer":
+      return "Vui lòng chọn khách hàng cho hoá đơn trước khi áp dụng ưu đãi.";
+    case "wrong_customer":
+      return "Ưu đãi này không thuộc về khách hàng trên hoá đơn.";
     case "not_found":
       return "Mã không tồn tại trong Hệ thống Loyalty — không áp dụng.";
     case "used":
@@ -34,12 +38,14 @@ export function ScanOfferDialog({
   open,
   onClose,
   invoiceId,
+  customerId,
   applied,
   onApplied,
 }: {
   open: boolean;
   onClose: () => void;
   invoiceId: string;
+  customerId: string | null;
   applied: CustomerOffer[];
   onApplied: (offer: CustomerOffer) => void;
 }) {
@@ -62,7 +68,7 @@ export function ScanOfferDialog({
     return () => clearTimeout(t);
   }, [busy]);
 
-  const appCustomer = state.customers.find((c) => c.id === state.activeCustomerId);
+  const appCustomer = state.customers.find((c) => c.id === customerId);
   const now = new Date();
   const appOffers = appCustomer ? state.customerOffers.filter((o) => o.customerId === appCustomer.id) : [];
   const presentable = appOffers.filter((o) => isOfferUsable(o, now));
@@ -81,7 +87,7 @@ export function ScanOfferDialog({
       setBusy({});
       await new Promise((r) => setTimeout(r, 600));
     }
-    const res = actions.redeemOfferAtPos({ code: c, invoiceId, appliedIds: applied.map((o) => o.id) });
+    const res = actions.redeemOfferAtPos({ code: c, invoiceId, customerId, appliedIds: applied.map((o) => o.id) });
     setBusy(null);
     if (res.ok) {
       onApplied(res.offer);
@@ -111,11 +117,11 @@ export function ScanOfferDialog({
           <div className="space-y-4">
             <div>
               <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <QrCode className="size-3.5" /> QR khách đang mở trên app{appCustomer ? ` · ${appCustomer.name}` : ""}
+                <QrCode className="size-3.5" /> Ưu đãi của khách trên hoá đơn{appCustomer ? ` · ${appCustomer.name}` : ""}
               </p>
               {!appCustomer || presentable.length === 0 ? (
                 <p className="rounded-xl bg-muted p-3 text-xs text-muted-foreground">
-                  {appCustomer ? "Khách chưa có ưu đãi nào còn hạn, chưa dùng." : "Chưa có khách đăng nhập app."}
+                  {appCustomer ? "Khách chưa có ưu đãi nào còn hạn, chưa dùng." : "Chưa chọn khách hàng cho hoá đơn."}
                 </p>
               ) : (
                 <div className="space-y-1.5">
