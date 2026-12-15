@@ -35,8 +35,8 @@ export function TierProgressCard({ customer, onDetails }: { customer: Customer; 
   return (
     <section aria-label="Tiến trình hạng" className={cn("relative overflow-hidden rounded-3xl shadow-elevated", tierCardClass[customer.tier])}>
       {/* soft light and hairline frame, like an embossed membership card */}
-      <div className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-background/15 blur-2xl" />
-      <div className="pointer-events-none absolute -bottom-24 -left-10 size-56 rounded-full bg-background/10 blur-2xl" />
+      <div className="pointer-events-none absolute -right-16 -top-20 size-56 rounded-full bg-background/55 blur-2xl" />
+      <div className="pointer-events-none absolute -bottom-24 -left-10 size-56 rounded-full bg-background/40 blur-2xl" />
       <div className="pointer-events-none absolute inset-1.5 rounded-[1.25rem] border border-current/20" />
 
       <div className="relative space-y-4 p-5">
