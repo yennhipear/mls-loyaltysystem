@@ -224,6 +224,10 @@ export function createSeedState(now = new Date()): LoyaltyState {
   const nam = customer({ id: "c3", memberCode: "MLS000342", phone: "0987654321", name: "Lê Hoàng Nam", retainedTier: "member", joinedAt: iso(-20) });
   const namProtected = cyc.end.getTime() - rel(-20).getTime() < 60 * DAY;
 
+  /** Members who joined close to the cycle end skip their first close, as a real registration would */
+  const joined = (c: Customer): Customer =>
+    cyc.end.getTime() - Date.parse(c.joinedAt) < 60 * DAY ? { ...c, skipCloseCycleId: cyc.id } : c;
+
   const offer = (o: Omit<Offer, "status" | "version">): Offer => ({ ...o, status: "active", version: 1 });
 
   let s: LoyaltyState = {
@@ -233,6 +237,16 @@ export function createSeedState(now = new Date()): LoyaltyState {
       { ...customer({ id: "c2", memberCode: "MLS000087", phone: "0912345678", name: "Trần Minh Khoa", birthday: "1990-03-08", retainedTier: "vip", joinedAt: "2024-06-15T03:00:00.000Z" }), balance: 15000 },
       namProtected ? { ...nam, skipCloseCycleId: cyc.id } : nam,
       customer({ id: "c4", memberCode: "MLS000256", phone: "0938765432", name: "Phạm Thu Hà", birthday: "1999-07-21", retainedTier: "silver", joinedAt: "2026-02-14T03:00:00.000Z" }),
+      customer({ id: "c5", memberCode: "MLS000045", phone: "0903456789", name: "Đặng Ngọc Ánh", birthday: "1988-11-03", retainedTier: "vip", joinedAt: "2024-03-22T03:00:00.000Z" }),
+      customer({ id: "c6", memberCode: "MLS000178", phone: "0977112233", name: "Võ Quang Huy", birthday: "1993-05-17", retainedTier: "gold", joinedAt: "2025-01-09T03:00:00.000Z" }),
+      customer({ id: "c7", memberCode: "MLS000201", phone: "0868334455", name: "Bùi Khánh Linh", birthday: "1997-09-26", retainedTier: "gold", joinedAt: "2025-04-18T03:00:00.000Z" }),
+      customer({ id: "c8", memberCode: "MLS000289", phone: "0345667788", name: "Hoàng Gia Bảo", retainedTier: "silver", joinedAt: "2025-09-05T03:00:00.000Z" }),
+      customer({ id: "c9", memberCode: "MLS000310", phone: "0796889900", name: "Đỗ Mai Phương", birthday: "2001-01-30", retainedTier: "silver", joinedAt: "2025-12-11T03:00:00.000Z" }),
+      customer({ id: "c10", memberCode: "MLS000327", phone: "0559223344", name: "Ngô Thanh Tùng", birthday: "1995-06-08", retainedTier: "silver", joinedAt: "2026-03-27T03:00:00.000Z" }),
+      joined(customer({ id: "c11", memberCode: "MLS000355", phone: "0329445566", name: "Lý Bảo Trân", birthday: "2000-12-19", retainedTier: "member", joinedAt: iso(-70) })),
+      joined(customer({ id: "c12", memberCode: "MLS000361", phone: "0886778899", name: "Trương Đức Anh", retainedTier: "member", joinedAt: iso(-50) })),
+      joined(customer({ id: "c13", memberCode: "MLS000372", phone: "0707990011", name: "Phan Yến Nhi", birthday: "1998-04-02", retainedTier: "member", joinedAt: iso(-30) })),
+      joined(customer({ id: "c14", memberCode: "MLS000380", phone: "0981223355", name: "Dương Quốc Khánh", retainedTier: "member", joinedAt: iso(-6) })),
     ],
     // Khoa's points from the old programme, converted once into the oldest bucket (BR-46)
     buckets: [{ id: "bk_c2_legacy", customerId: "c2", month: "legacy", earned: 15000, remaining: 15000, expiresAt: bucketExpiry(monthKey(launch)).toISOString() }],
@@ -315,6 +329,47 @@ export function createSeedState(now = new Date()): LoyaltyState {
   // Hoàng Nam — new member, one order away from Bạc
   buy("A1288", "c3", [["p2", 1]], rel(-12));
   buy("A1395", "c3", [["p8", 2], ["p3", 1]], rel(-3));
+
+  // Ten more members across the ranks, so the Admin lists, rank report and Top spenders have something to compare
+  const more: [string, number, [string, number][]][] = [
+    ["c5", 150, [["p23", 1], ["p33", 2]]],
+    ["c5", 120, [["p3", 1], ["p50", 1], ["p70", 2]]],
+    ["c5", 90, [["p102", 1], ["p15", 2]]],
+    ["c5", 60, [["p2", 1], ["p6", 1]]],
+    ["c5", 33, [["p120", 2], ["p40", 1]]],
+    ["c5", 9, [["p3", 1], ["p85", 1]]],
+    ["c6", 140, [["p5", 1], ["p60", 1]]],
+    ["c6", 100, [["p22", 2]]],
+    ["c6", 70, [["p1", 1], ["p9", 2], ["p35", 1]]],
+    ["c6", 40, [["p130", 1]]],
+    ["c6", 14, [["p7", 1], ["p45", 1]]],
+    ["c7", 130, [["p14", 1], ["p28", 1]]],
+    ["c7", 80, [["p66", 2], ["p3", 1]]],
+    ["c7", 35, [["p100", 1], ["p112", 1]]],
+    ["c7", 6, [["p8", 3]]],
+    ["c8", 110, [["p19", 1]]],
+    ["c8", 75, [["p52", 1], ["p73", 1]]],
+    ["c8", 22, [["p4", 1], ["p90", 2]]],
+    ["c8", 4, [["p125", 1]]],
+    ["c9", 95, [["p30", 2]]],
+    ["c9", 48, [["p141", 1], ["p6", 1]]],
+    ["c9", 11, [["p81", 1]]],
+    ["c10", 85, [["p36", 1], ["p58", 1]]],
+    ["c10", 30, [["p105", 1]]],
+    ["c11", 55, [["p24", 1], ["p9", 1]]],
+    ["c11", 16, [["p68", 1]]],
+    ["c12", 42, [["p43", 1]]],
+    ["c12", 7, [["p116", 2], ["p2", 1]]],
+    ["c13", 24, [["p88", 1]]],
+    ["c14", 5, [["p135", 1], ["p1", 1]]],
+  ];
+  for (const [customerId, daysAgo, lines] of [...more].sort((a, b) => b[1] - a[1])) {
+    buy(`A${1392 - 2 * daysAgo}`, customerId, lines, inCycle(daysAgo));
+  }
+  // Quang Huy sent one item back three days after buying it
+  const huyBack = acceptReturn(s, { invoiceId: "A1252", lines: [{ productId: "p1", qty: 1, condition: "sealed" }] }, inCycle(67));
+  s = huyBack.state;
+  if (huyBack.ok) s = applyReturnPoints(s, { invoiceId: "A1252", returnId: huyBack.ret.id }, inCycle(67)).state;
 
   // Walk-in guest, no member code → returning it deducts nothing
   buy("A1391", undefined, [["p1", 1], ["p5", 1]], rel(-2));

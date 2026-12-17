@@ -280,7 +280,7 @@ describe("UC-11 cycle close", () => {
     const broken = runCycleClose({ ...seed(), settings: { ...seed().settings, simulateJobError: true } }, JAN1);
     expect(broken.failed).toBe(true);
     expect(broken.state.settings.currentCycleId).toBe("2026-H2");
-    expect(broken.state.customers.filter((c) => c.lastClosedCycleId === "2026-H2").length).toBe(2);
+    expect(broken.state.customers.filter((c) => c.lastClosedCycleId === "2026-H2").length).toBe(7); // half of the 14 seeded members
     const done = runCycleClose(broken.state, JAN1);
     expect(done.failed).toBe(false);
     expect(done.state.settings.currentCycleId).toBe("2027-H1");
@@ -299,10 +299,11 @@ describe("UC-11 cycle close", () => {
   it("rank-retention reminders go out 14 and 3 days before the cycle ends to those who would lose their rank", () => {
     const r = runReminders(seed(), at("2026-12-17T09:00:00"));
     const got = r.state.notifications.filter((n) => n.kind === "retention").map((n) => n.customerId).sort();
-    expect(got).toEqual(["c1", "c2", "c4"]); // Nam is Thành viên: nothing to keep
+    // Thành viên have nothing to keep; Gia Bảo (c8) and Mai Phương (c9) already meet Bạc for the next cycle
+    expect(got).toEqual(["c1", "c10", "c2", "c4", "c5", "c6", "c7"]);
     expect(runReminders(r.state, at("2026-12-17T20:00:00")).sent).toBe(0);
     expect(runReminders(r.state, at("2026-12-20T09:00:00")).sent).toBe(0);
-    expect(runReminders(r.state, at("2026-12-28T09:00:00")).state.notifications.filter((n) => n.kind === "retention").length).toBe(6);
+    expect(runReminders(r.state, at("2026-12-28T09:00:00")).state.notifications.filter((n) => n.kind === "retention").length).toBe(14);
   });
 
   it("BR-46: existing customers start with a rank from the last six months, zero progress and converted old points", () => {
@@ -637,7 +638,7 @@ describe("Registration, OTP and notifications", () => {
     expect(registerMember(seed(), { phone: "12345", name: "Khách Mới", channel: "app", consent: true }, NOW)).toMatchObject({ ok: false, reason: "invalid_phone" });
     const err = registerMember({ ...seed(), settings: { ...seed().settings, simulateRegisterError: true } }, { phone: "0977000111", name: "Khách Mới", channel: "pos", consent: true }, NOW);
     expect(err).toMatchObject({ ok: false, reason: "system_error" });
-    expect(err.state.customers.length).toBe(4);
+    expect(err.state.customers.length).toBe(seed().customers.length);
   });
 
   it("OTP: valid for 5 minutes; the 5th wrong try locks verification for 15 minutes", () => {
