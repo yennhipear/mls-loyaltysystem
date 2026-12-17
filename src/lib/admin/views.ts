@@ -128,3 +128,26 @@ export function inYearMonth(iso: string, year: number | null, month: number | nu
     (month === null || d.getUTCMonth() + 1 === month)
   );
 }
+
+/** yyyy-mm-dd on the Vietnamese calendar, safe to compare lexicographically. */
+export function vietnamDateKey(iso: string): string {
+  const d = new Date(Date.parse(iso) + VN_OFFSET_MS);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+/** Inclusive Vietnamese-calendar day range; a missing end means one single day. */
+export function inDateRange(iso: string, from: string, to?: string): boolean {
+  const day = vietnamDateKey(iso);
+  return day >= from && day <= (to ?? from);
+}
+
+export type AdminDateFilter =
+  | { mode: "period"; period: Period }
+  | { mode: "month"; year: number; month: number | null }
+  | { mode: "range"; from: string; to?: string };
+
+export function inAdminDateFilter(iso: string, filter: AdminDateFilter, now: Date): boolean {
+  if (filter.mode === "period") return inPeriod(iso, filter.period, now);
+  if (filter.mode === "month") return inYearMonth(iso, filter.year, filter.month);
+  return inDateRange(iso, filter.from, filter.to);
+}

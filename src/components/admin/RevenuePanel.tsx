@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BarChart3, Package, Receipt } from "lucide-react";
 
+import { AdminDateFilter } from "@/components/admin/AdminDateFilter";
 import {
   EmptyRow,
   FilterSelect,
@@ -21,20 +22,19 @@ import {
   type ProductSalesRow,
 } from "@/lib/admin/sales";
 import {
-  PERIOD_LABELS,
-  inPeriod,
+  inAdminDateFilter,
   paginate,
   sortByDate,
   textMatch,
+  vietnamDateKey,
+  type AdminDateFilter as DateFilterValue,
   type DateSort,
-  type Period,
 } from "@/lib/admin/views";
 import { formatDateTime, formatVND } from "@/lib/format";
 import { PRODUCT_CATEGORIES, PRODUCTS } from "@/lib/loyalty/seed";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import { cn } from "@/lib/utils";
 
-const PERIOD_OPTIONS = Object.entries(PERIOD_LABELS) as [Period, string][];
 const BUYER_OPTIONS = [
   ["all", "Tất cả khách"],
   ["member", "Thành viên"],
@@ -87,7 +87,7 @@ const stockLevel = (onHand: number) => (onHand === 0 ? "out" : onHand <= LOW_STO
 export function RevenuePanel() {
   const { state } = useLoyalty();
   const now = useNow();
-  const [period, setPeriod] = useState<Period>("all");
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({ mode: "period", period: "all" });
   const [view, setView] = useState<"invoices" | "products">("invoices");
 
   const [query, setQuery] = useState("");
@@ -102,7 +102,19 @@ export function RevenuePanel() {
   const [productSort, setProductSort] = useState<ProductSort>("amount");
   const [productPage, setProductPage] = useState(1);
 
-  const report = salesReport(state.invoices, PRODUCTS, (iso) => inPeriod(iso, period, now));
+  const currentYear = Number(vietnamDateKey(now.toISOString()).slice(0, 4));
+  const availableYears = [
+    ...new Set([
+      ...Array.from({ length: 10 }, (_, index) => currentYear - 9 + index),
+      ...state.invoices.flatMap((invoice) => [
+        Number(vietnamDateKey(invoice.createdAt).slice(0, 4)),
+        ...invoice.returns.map((ret) => Number(vietnamDateKey(ret.createdAt).slice(0, 4))),
+      ]),
+    ]),
+  ].sort((a, b) => b - a);
+  const report = salesReport(state.invoices, PRODUCTS, (iso) =>
+    inAdminDateFilter(iso, dateFilter, now),
+  );
   const customerOf = (id?: string) => state.customers.find((c) => c.id === id);
 
   const invoiceRows = report.invoices.filter((inv) => {
@@ -166,18 +178,16 @@ export function RevenuePanel() {
         title="Doanh thu & sản phẩm"
         description="Tiền bán hàng, số đơn và tình hình từng sản phẩm, tính từ các hoá đơn quầy đã thanh toán. Tiền hoàn trả được tính vào ngày nhận trả hàng."
         actions={
-          <div className="w-52">
-            <FilterSelect
-              label="Khoảng thời gian"
-              value={period}
-              onChange={(v) => {
-                setPeriod(v);
-                setPage(1);
-                setProductPage(1);
-              }}
-              options={PERIOD_OPTIONS}
-            />
-          </div>
+          <AdminDateFilter
+            value={dateFilter}
+            years={availableYears}
+            referenceDate={now}
+            onChange={(value) => {
+              setDateFilter(value);
+              setPage(1);
+              setProductPage(1);
+            }}
+          />
         }
       />
 

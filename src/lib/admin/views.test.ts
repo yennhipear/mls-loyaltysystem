@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import type { Customer, Offer, PointBucket } from "@/lib/loyalty/types";
-import { bucketStatus, inPeriod, matchesMemberStatus, offerStatus, paginate } from "./views";
+import {
+  bucketStatus,
+  inAdminDateFilter,
+  inDateRange,
+  inPeriod,
+  matchesMemberStatus,
+  offerStatus,
+  paginate,
+  vietnamDateKey,
+} from "./views";
 
 const now = new Date("2026-12-15T09:00:00+07:00");
 const offer = (patch: Partial<Offer>): Offer => ({
@@ -41,6 +50,37 @@ describe("admin views", () => {
     expect(inPeriod("2026-11-16T08:00:00+07:00", "30d", now)).toBe(true);
     expect(inPeriod("2026-11-15T08:00:00+07:00", "30d", now)).toBe(false);
     expect(inPeriod("2020-01-01T00:00:00+07:00", "all", now)).toBe(true);
+  });
+
+  it("filters an inclusive calendar range on Vietnamese days", () => {
+    expect(vietnamDateKey("2026-12-31T17:30:00Z")).toBe("2027-01-01");
+    expect(inDateRange("2026-12-10T00:00:00+07:00", "2026-12-10", "2026-12-12")).toBe(true);
+    expect(inDateRange("2026-12-12T23:59:59+07:00", "2026-12-10", "2026-12-12")).toBe(true);
+    expect(inDateRange("2026-12-13T00:00:00+07:00", "2026-12-10", "2026-12-12")).toBe(false);
+    expect(inDateRange("2026-12-11T12:00:00+07:00", "2026-12-11")).toBe(true);
+    expect(inDateRange("2026-12-12T12:00:00+07:00", "2026-12-11")).toBe(false);
+  });
+
+  it("applies year, month and custom range filters to the same report predicate", () => {
+    expect(
+      inAdminDateFilter("2026-11-20T10:00:00+07:00", { mode: "month", year: 2026, month: 11 }, now),
+    ).toBe(true);
+    expect(
+      inAdminDateFilter("2026-11-20T10:00:00+07:00", { mode: "month", year: 2026, month: null }, now),
+    ).toBe(true);
+    expect(
+      inAdminDateFilter("2026-11-20T10:00:00+07:00", { mode: "month", year: 2026, month: 12 }, now),
+    ).toBe(false);
+    expect(
+      inAdminDateFilter(
+        "2026-12-10T10:00:00+07:00",
+        { mode: "range", from: "2026-12-01", to: "2026-12-15" },
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      inAdminDateFilter("2026-12-15T09:00:00+07:00", { mode: "period", period: "today" }, now),
+    ).toBe(true);
   });
 
   it("derives an offer's displayed status", () => {

@@ -80,3 +80,6 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Nút sắp xếp trên mọi cột ngày của các bảng Quản trị
 - [x] Rổ điểm lọc theo năm và tháng (tháng tích điểm hoặc tháng hết hạn)
 - [x] Tab Doanh thu: tổng quan tiền và số đơn, doanh thu theo danh mục, danh sách đơn hàng, bảng sản phẩm kèm tồn kho
+
+## Quản trị: bộ lọc lịch doanh thu
+- [x] Chọn mốc nhanh, năm/tháng hoặc khoảng ngày bắt đầu – kết thúc; kiểm thử ngày biên và thao tác trên trình duyệt
