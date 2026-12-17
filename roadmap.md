@@ -83,3 +83,6 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 
 ## Quản trị: bộ lọc lịch doanh thu
 - [x] Chọn mốc nhanh, năm/tháng hoặc khoảng ngày bắt đầu – kết thúc; kiểm thử ngày biên và thao tác trên trình duyệt
+
+## Quản trị: doanh thu theo hạng và Top khách
+- [x] Mục "Hạng & Top khách" trong tab Doanh thu: bảng theo hạng, Top 20 khách chi tiêu, chi tiết đơn hàng trong kỳ của từng khách

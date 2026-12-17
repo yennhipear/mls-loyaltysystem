@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { BarChart3, Package, Receipt } from "lucide-react";
+import { BarChart3, Crown, Package, Receipt } from "lucide-react";
 
-import { AdminDateFilter } from "@/components/admin/AdminDateFilter";
+import { AdminDateFilter, adminDateFilterLabel } from "@/components/admin/AdminDateFilter";
 import {
   EmptyRow,
   FilterSelect,
@@ -13,7 +13,9 @@ import {
   Toolbar,
   type Tone,
 } from "@/components/admin/AdminParts";
+import { TierAnalysis } from "@/components/admin/TierAnalysis";
 import {
+  buyerSpending,
   invoiceRefund,
   invoiceReturnState,
   invoiceUnits,
@@ -92,7 +94,7 @@ export function RevenuePanel() {
   const { state } = useLoyalty();
   const now = useNow();
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({ mode: "period", period: "all" });
-  const [view, setView] = useState<"invoices" | "products">("invoices");
+  const [view, setView] = useState<"invoices" | "products" | "tiers">("invoices");
 
   const [query, setQuery] = useState("");
   const [buyer, setBuyer] = useState<(typeof BUYER_OPTIONS)[number][0]>("all");
@@ -116,9 +118,9 @@ export function RevenuePanel() {
       ]),
     ]),
   ].sort((a, b) => b - a);
-  const report = salesReport(state.invoices, PRODUCTS, (iso) =>
-    inAdminDateFilter(iso, dateFilter, now),
-  );
+  const inRange = (iso: string) => inAdminDateFilter(iso, dateFilter, now);
+  const report = salesReport(state.invoices, PRODUCTS, inRange);
+  const buyerCount = buyerSpending(state.invoices, state.customers, inRange).length;
   const customerOf = (id?: string) => state.customers.find((c) => c.id === id);
 
   const invoiceRows = report.invoices.filter((inv) => {
@@ -244,6 +246,7 @@ export function RevenuePanel() {
           [
             ["invoices", "Đơn hàng", Receipt, report.invoiceCount],
             ["products", "Sản phẩm", Package, report.products.length],
+            ["tiers", "Hạng & Top khách", Crown, buyerCount],
           ] as const
         ).map(([key, label, Icon, count]) => (
           <button
@@ -264,7 +267,11 @@ export function RevenuePanel() {
         ))}
       </div>
 
-      {view === "invoices" ? (
+      <div hidden={view !== "tiers"}>
+        <TierAnalysis inRange={inRange} periodLabel={adminDateFilterLabel(dateFilter)} />
+      </div>
+
+      {view === "tiers" ? null : view === "invoices" ? (
         <div className="space-y-4">
           <Toolbar
             active={!!query || buyer !== "all" || returned !== "all" || dateSort !== null}

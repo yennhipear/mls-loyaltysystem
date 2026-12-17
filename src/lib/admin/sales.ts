@@ -126,3 +126,115 @@ export function salesReport(
     byCategory: [...categories.values()].sort((a, b) => b.amount - a.amount),
   };
 }
+
+export type BuyerGroup = TierId | "guest";
+/** Highest rank first; guests (invoices with no known member) last. */
+export const BUYER_GROUPS: readonly BuyerGroup[] = ["vip", "gold", "silver", "member", "guest"];
+
+export interface BuyerSpend {
+  customer: Customer;
+  /** The member's invoices dated in the period, newest first */
+  invoices: Invoice[];
+  orders: number;
+  units: number;
+  /** Money paid on those invoices */
+  spend: number;
+  /** Refunds the member received in the period, whenever the invoice was issued */
+  refund: number;
+  /** spend − refund */
+  net: number;
+}
+
+/**
+ * What each member bought in the period, biggest net spender first. Same convention as `salesReport`:
+ * purchases count on the invoice date, refunds on the return date. Members with no purchase are left out.
+ */
+export function buyerSpending(
+  allInvoices: readonly Invoice[],
+  customers: readonly Customer[],
+  inRange: (iso: string) => boolean,
+): BuyerSpend[] {
+  const rows = new Map<string, BuyerSpend>();
+  for (const customer of customers) {
+    rows.set(customer.id, { customer, invoices: [], orders: 0, units: 0, spend: 0, refund: 0, net: 0 });
+  }
+  for (const invoice of allInvoices) {
+    const row = invoice.customerId ? rows.get(invoice.customerId) : undefined;
+    if (!row) continue;
+    if (inRange(invoice.createdAt)) {
+      row.invoices.push(invoice);
+      row.orders += 1;
+      row.units += invoiceUnits(invoice);
+      row.spend += invoice.paid;
+    }
+    for (const ret of invoice.returns) if (inRange(ret.createdAt)) row.refund += ret.refund;
+  }
+  return [...rows.values()]
+    .filter((row) => row.orders > 0)
+    .map((row) => ({
+      ...row,
+      net: row.spend - row.refund,
+      invoices: row.invoices.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+    }))
+    .sort(
+      (a, b) =>
+        b.net - a.net ||
+        b.spend - a.spend ||
+        a.customer.name.localeCompare(b.customer.name, "vi"),
+    );
+}
+
+/** Top spenders of one current rank, or of all members. */
+export const topBuyers = (spending: readonly BuyerSpend[], tier: "all" | TierId, limit = 20) =>
+  spending.filter((row) => tier === "all" || row.customer.tier === tier).slice(0, limit);
+
+export interface TierSalesRow {
+  group: BuyerGroup;
+  /** Distinct members who bought in the period (0 for guests) */
+  buyers: number;
+  invoiceCount: number;
+  revenue: number;
+  averageInvoice: number;
+  unitsSold: number;
+  refundTotal: number;
+  netRevenue: number;
+  /** Biggest net spender of the rank in the period */
+  top?: BuyerSpend;
+}
+
+/**
+ * The `salesReport` totals split by the buyer's current rank; the rows add up to the overall figures.
+ * An invoice whose member is unknown counts as a guest sale.
+ */
+export function tierSalesReport(
+  allInvoices: readonly Invoice[],
+  customers: readonly Customer[],
+  inRange: (iso: string) => boolean,
+): TierSalesRow[] {
+  const tierOf = new Map(customers.map((c) => [c.id, c.tier] as const));
+  const spending = buyerSpending(allInvoices, customers, inRange);
+  return BUYER_GROUPS.map((group) => {
+    const own = allInvoices.filter(
+      (invoice) => ((invoice.customerId && tierOf.get(invoice.customerId)) || "guest") === group,
+    );
+    const sold = own.filter((invoice) => inRange(invoice.createdAt));
+    const revenue = sold.reduce((sum, invoice) => sum + invoice.paid, 0);
+    const refundTotal = own
+      .flatMap((invoice) => invoice.returns)
+      .filter((ret) => inRange(ret.createdAt))
+      .reduce((sum, ret) => sum + ret.refund, 0);
+    const members = group === "guest" ? [] : topBuyers(spending, group, Infinity);
+    const top = members[0];
+    return {
+      group,
+      buyers: members.length,
+      invoiceCount: sold.length,
+      revenue,
+      averageInvoice: sold.length > 0 ? Math.floor(revenue / sold.length) : 0,
+      unitsSold: sold.reduce((sum, invoice) => sum + invoiceUnits(invoice), 0),
+      refundTotal,
+      netRevenue: revenue - refundTotal,
+      ...(top ? { top } : {}),
+    };
+  });
+}

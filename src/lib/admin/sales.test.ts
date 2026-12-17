@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { Product } from "@/lib/loyalty/seed";
-import type { Invoice } from "@/lib/loyalty/types";
-import { invoiceReturnState, matchesInvoiceBuyer, salesReport } from "./sales";
+import type { Customer, Invoice } from "@/lib/loyalty/types";
+import {
+  buyerSpending,
+  invoiceReturnState,
+  matchesInvoiceBuyer,
+  salesReport,
+  tierSalesReport,
+  topBuyers,
+} from "./sales";
 import { inYearMonth, sortByDate, toggleDateSort } from "./views";
 
 const product = (id: string, price: number, stock: number): Product =>
@@ -122,5 +129,55 @@ describe("date columns", () => {
     expect(inYearMonth(iso, 2027, null)).toBe(true);
     expect(inYearMonth(iso, null, 12)).toBe(false);
     expect(inYearMonth("2026-12-31T18:00:00Z", 2027, 1)).toBe(true);
+  });
+});
+
+describe("sales by rank and top spenders", () => {
+  const customer = (id: string, tier: Customer["tier"]) => ({ id, name: id, tier }) as Customer;
+  const customers = [customer("c1", "gold"), customer("c2", "gold"), customer("c3", "silver")];
+  const sale = (id: string, customerId: string | undefined, paid: number, createdAt: string): Invoice => ({
+    id,
+    ...(customerId ? { customerId } : {}),
+    lines: [{ productId: "b", name: "b", price: 50_000, qty: 1, returnedQty: 0 }],
+    subtotal: paid,
+    discount: 0,
+    paid,
+    createdAt,
+    returns: [],
+  });
+  const all = [
+    ...invoices,
+    sale("HD3", "c2", 500_000, "2026-12-11T10:00:00+07:00"),
+    sale("HD4", "c2", 100_000, "2026-12-13T10:00:00+07:00"),
+    sale("HD5", "c3", 900_000, "2026-12-14T10:00:00+07:00"),
+  ];
+  const december = (iso: string) => iso.startsWith("2026-12");
+
+  it("splits the period's totals by current rank, guests apart", () => {
+    const rows = tierSalesReport(all, customers, december);
+    expect(rows.map((r) => r.group)).toEqual(["vip", "gold", "silver", "member", "guest"]);
+    const gold = rows.find((r) => r.group === "gold")!;
+    expect([gold.buyers, gold.invoiceCount, gold.revenue, gold.averageInvoice]).toEqual([2, 3, 800_000, 266_666]);
+    expect([gold.unitsSold, gold.refundTotal, gold.netRevenue]).toEqual([5, 80_000, 720_000]);
+    expect(gold.top?.customer.id).toBe("c2");
+    expect(rows.find((r) => r.group === "vip")).toMatchObject({ invoiceCount: 0, revenue: 0, buyers: 0 });
+    // HD2 (guest) is a November sale
+    expect(rows.find((r) => r.group === "guest")!.invoiceCount).toBe(0);
+    const overall = salesReport(all, products, december);
+    expect(rows.reduce((s, r) => s + r.revenue, 0)).toBe(overall.revenue);
+    expect(rows.reduce((s, r) => s + r.netRevenue, 0)).toBe(overall.netRevenue);
+    expect(tierSalesReport(all, customers, () => true).find((r) => r.group === "guest")!.revenue).toBe(100_000);
+  });
+
+  it("ranks members by what they spent in the period, after refunds", () => {
+    const spending = buyerSpending(all, customers, december);
+    expect(spending.map((r) => [r.customer.id, r.orders, r.spend, r.refund, r.net])).toEqual([
+      ["c3", 1, 900_000, 0, 900_000],
+      ["c2", 2, 600_000, 0, 600_000],
+      ["c1", 1, 200_000, 80_000, 120_000],
+    ]);
+    expect(topBuyers(spending, "gold").map((r) => r.customer.id)).toEqual(["c2", "c1"]);
+    expect(topBuyers(spending, "all", 2).map((r) => r.customer.id)).toEqual(["c3", "c2"]);
+    expect(buyerSpending(all, customers, (iso) => iso.startsWith("2026-11"))).toEqual([]);
   });
 });
