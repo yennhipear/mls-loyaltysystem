@@ -1,21 +1,84 @@
-import { Ban, CloudOff, PackageX, RefreshCcw, RotateCcw, ServerCrash, UserPlus, UserX } from "lucide-react";
+import { useState } from "react";
+import { Ban, CloudOff, PackageX, RefreshCcw, RotateCcw, Search, ServerCrash, UserPlus, UserX, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { TierBadge } from "@/components/loyalty/TierBadge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { textMatch } from "@/lib/admin/views";
 import { formatDateTime, formatPoints } from "@/lib/format";
 import { useLoyalty } from "@/lib/loyalty/store";
+import type { TierId } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
+
+const TIER_CHIPS: readonly (readonly ["all" | TierId, string])[] = [
+  ["all", "Tất cả"],
+  ["vip", "Kim cương"],
+  ["gold", "Vàng"],
+  ["silver", "Bạc"],
+  ["member", "Thành viên"],
+];
 
 /** Demo-only: which customer is signed in on the app ("" = signed out → self sign-up). */
 export function CustomerPicker({ label = "Khách hàng đang mở app" }: { label?: string }) {
   const { state, actions } = useLoyalty();
+  const [query, setQuery] = useState("");
+  const [tier, setTier] = useState<"all" | TierId>("all");
+  const shown = state.customers.filter(
+    (c) => (tier === "all" || c.tier === tier) && textMatch(`${c.name} ${c.phone} ${c.memberCode}`, query),
+  );
   return (
     <div>
       <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
-      <div className="space-y-1.5">
-        {state.customers.map((c) => (
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
+        <Input
+          aria-label="Tìm khách hàng"
+          placeholder="Tên, SĐT hoặc mã thành viên…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          className="h-9 px-9 text-sm"
+        />
+        {query && (
+          <button
+            type="button"
+            aria-label="Xoá ô tìm kiếm"
+            onClick={() => setQuery("")}
+            className="absolute right-2 top-2 grid size-5 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
+      </div>
+      <div role="group" aria-label="Lọc theo hạng" className="mt-2 flex flex-wrap gap-1">
+        {TIER_CHIPS.map(([key, text]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={tier === key}
+            onClick={() => setTier(key)}
+            className={cn(
+              "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition",
+              tier === key
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground",
+            )}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-[11px] text-muted-foreground">
+        {shown.length} / {state.customers.length} khách hàng
+      </p>
+      <div className="mt-1.5 max-h-[420px] space-y-1.5 overflow-y-auto pr-0.5">
+        {shown.length === 0 && (
+          <p className="rounded-xl bg-muted/60 p-3 text-center text-xs text-muted-foreground">
+            Không có khách hàng phù hợp.
+          </p>
+        )}
+        {shown.map((c) => (
           <button
             key={c.id}
             onClick={() => actions.setActiveCustomer(c.id)}
@@ -34,6 +97,8 @@ export function CustomerPicker({ label = "Khách hàng đang mở app" }: { labe
             </div>
           </button>
         ))}
+      </div>
+      <div className="mt-1.5">
         <button
           onClick={() => actions.setActiveCustomer("")}
           className={cn(
