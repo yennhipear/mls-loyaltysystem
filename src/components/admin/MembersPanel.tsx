@@ -27,6 +27,7 @@ import {
   textMatch,
   type MemberStatus,
   sortByDate,
+  sortByNumber,
   type DateSort,
 } from "@/lib/admin/views";
 import { formatDate, formatDateTime, formatPoints, formatVND } from "@/lib/format";
@@ -59,6 +60,11 @@ const SORTS = {
   name: ["Tên A → Z", (a: Customer, b: Customer) => a.name.localeCompare(b.name, "vi")],
 } as const;
 type SortKey = keyof typeof SORTS;
+const NUMBER_COLUMNS: Record<string, (c: Customer) => number> = {
+  balance: (c) => c.balance,
+  orders: (c) => c.cycleOrders,
+  spend: (c) => c.cycleSpend,
+};
 const SORT_OPTIONS = (Object.keys(SORTS) as SortKey[]).map((k) => [k, SORTS[k][0]] as const);
 
 export function MembersPanel() {
@@ -82,13 +88,16 @@ export function MembersPanel() {
         (channel === "all" || (c.channel ?? "seed") === channel),
     )
     .sort(SORTS[sort][1]);
-  const sorted = dateSort
-    ? sortByDate(
+  const numberColumn = dateSort ? NUMBER_COLUMNS[dateSort.key] : undefined;
+  const sorted = !dateSort
+    ? rows
+    : numberColumn
+      ? sortByNumber(rows, numberColumn, dateSort.dir)
+      : sortByDate(
         rows,
         (c) => (dateSort.key === "joined" ? c.joinedAt : effectiveCycleEnd(c, now).toISOString()),
         dateSort.dir,
-      )
-    : rows;
+      );
   const view = paginate(sorted, page, PAGE_SIZE);
   const active =
     !!query || tier !== "all" || status !== "all" || channel !== "all" ||
@@ -158,9 +167,9 @@ export function MembersPanel() {
               <th>Thành viên</th>
               <th>SĐT</th>
               <th>Hạng</th>
-              <th className="text-right">Điểm khả dụng</th>
-              <th className="text-right">Đơn kỳ này</th>
-              <th className="text-right">Chi tiêu kỳ này</th>
+              <SortTh numeric label="Điểm khả dụng" sortKey="balance" sort={dateSort} onSort={set(setDateSort)} />
+              <SortTh numeric label="Đơn kỳ này" sortKey="orders" sort={dateSort} onSort={set(setDateSort)} />
+              <SortTh numeric label="Chi tiêu kỳ này" sortKey="spend" sort={dateSort} onSort={set(setDateSort)} />
               <SortTh
                 label="Kỳ kết thúc"
                 sortKey="cycleEnd"

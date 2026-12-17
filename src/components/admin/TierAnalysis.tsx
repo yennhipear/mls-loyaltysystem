@@ -6,6 +6,7 @@ import {
   FilterSelect,
   Pill,
   SearchField,
+  SortTh,
   Toolbar,
 } from "@/components/admin/AdminParts";
 import { TierBadge } from "@/components/loyalty/TierBadge";
@@ -23,8 +24,9 @@ import {
   topBuyers,
   type BuyerGroup,
   type BuyerSpend,
+  type TierSalesRow,
 } from "@/lib/admin/sales";
-import { textMatch } from "@/lib/admin/views";
+import { sortByNumber, textMatch, type DateSort } from "@/lib/admin/views";
 import { formatDateTime, formatVND } from "@/lib/format";
 import { useLoyalty } from "@/lib/loyalty/store";
 import type { TierId } from "@/lib/loyalty/types";
@@ -50,6 +52,23 @@ const RANK_STYLE = [
   "bg-tier-silver text-tier-silver-foreground",
   "bg-accent/40 text-accent-foreground",
 ];
+const TIER_NUMBERS: Record<string, (r: TierSalesRow) => number> = {
+  buyers: (r) => r.buyers,
+  invoiceCount: (r) => r.invoiceCount,
+  revenue: (r) => r.revenue,
+  share: (r) => r.revenue,
+  averageInvoice: (r) => r.averageInvoice,
+  unitsSold: (r) => r.unitsSold,
+  refundTotal: (r) => r.refundTotal,
+  netRevenue: (r) => r.netRevenue,
+};
+const BUYER_NUMBERS: Record<string, (r: BuyerSpend) => number> = {
+  orders: (r) => r.orders,
+  units: (r) => r.units,
+  spend: (r) => r.spend,
+  refund: (r) => r.refund,
+  net: (r) => r.net,
+};
 const count = (n: number) => n.toLocaleString("vi-VN");
 const minus = (n: number) => (n > 0 ? `−${formatVND(n)}` : "—");
 
@@ -65,14 +84,23 @@ export function TierAnalysis({
   const [tier, setTier] = useState<"all" | TierId>("all");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [tierSort, setTierSort] = useState<DateSort | null>(null);
+  const [buyerSort, setBuyerSort] = useState<DateSort | null>(null);
 
-  const tiers = tierSalesReport(state.invoices, state.customers, inRange);
+  const byRank = tierSalesReport(state.invoices, state.customers, inRange);
+  const tierNumber = tierSort ? TIER_NUMBERS[tierSort.key] : undefined;
+  const tiers = tierSort && tierNumber ? sortByNumber(byRank, tierNumber, tierSort.dir) : byRank;
   const spending = buyerSpending(state.invoices, state.customers, inRange);
   // Rank numbers stay those of the chosen rank even while searching by name.
   const ranked = topBuyers(spending, tier, TOP_LIMIT).map((row, index) => ({ row, rank: index + 1 }));
-  const shown = ranked.filter(({ row: { customer: c } }) =>
+  const matched = ranked.filter(({ row: { customer: c } }) =>
     textMatch(`${c.name} ${c.phone} ${c.memberCode}`, query),
   );
+  const buyerNumber = buyerSort ? BUYER_NUMBERS[buyerSort.key] : undefined;
+  const shown =
+    buyerSort && buyerNumber
+      ? sortByNumber(matched, ({ row }) => buyerNumber(row), buyerSort.dir)
+      : matched;
   const opened = spending.find((row) => row.customer.id === openId);
   const total = tiers.reduce(
     (sum, r) => ({
@@ -100,14 +128,14 @@ export function TierAnalysis({
             <thead>
               <tr>
                 <th>Hạng</th>
-                <th className="text-right">Khách mua</th>
-                <th className="text-right">Số đơn</th>
-                <th className="text-right">Doanh thu</th>
-                <th className="text-right">Tỷ trọng</th>
-                <th className="text-right">TB / đơn</th>
-                <th className="text-right">SP đã bán</th>
-                <th className="text-right">Hoàn trả</th>
-                <th className="text-right">Doanh thu thuần</th>
+                <SortTh numeric label="Khách mua" sortKey="buyers" sort={tierSort} onSort={setTierSort} />
+                <SortTh numeric label="Số đơn" sortKey="invoiceCount" sort={tierSort} onSort={setTierSort} />
+                <SortTh numeric label="Doanh thu" sortKey="revenue" sort={tierSort} onSort={setTierSort} />
+                <SortTh numeric label="Tỷ trọng" sortKey="share" sort={tierSort} onSort={setTierSort} />
+                <SortTh numeric label="TB / đơn" sortKey="averageInvoice" sort={tierSort} onSort={setTierSort} />
+                <SortTh numeric label="SP đã bán" sortKey="unitsSold" sort={tierSort} onSort={setTierSort} />
+                <SortTh numeric label="Hoàn trả" sortKey="refundTotal" sort={tierSort} onSort={setTierSort} />
+                <SortTh numeric label="Doanh thu thuần" sortKey="netRevenue" sort={tierSort} onSort={setTierSort} />
                 <th>Mua nhiều nhất</th>
               </tr>
             </thead>
@@ -205,10 +233,11 @@ export function TierAnalysis({
           </p>
         </div>
         <Toolbar
-          active={!!query || tier !== "all"}
+          active={!!query || tier !== "all" || buyerSort !== null}
           onReset={() => {
             setQuery("");
             setTier("all");
+            setBuyerSort(null);
           }}
         >
           <SearchField
@@ -227,11 +256,11 @@ export function TierAnalysis({
                 <th>Thành viên</th>
                 <th>Mã thành viên</th>
                 <th>Hạng</th>
-                <th className="text-right">Số đơn</th>
-                <th className="text-right">Sản phẩm</th>
-                <th className="text-right">Tổng tiền mua</th>
-                <th className="text-right">Hoàn trả</th>
-                <th className="text-right">Chi tiêu thuần</th>
+                <SortTh numeric label="Số đơn" sortKey="orders" sort={buyerSort} onSort={setBuyerSort} />
+                <SortTh numeric label="Sản phẩm" sortKey="units" sort={buyerSort} onSort={setBuyerSort} />
+                <SortTh numeric label="Tổng tiền mua" sortKey="spend" sort={buyerSort} onSort={setBuyerSort} />
+                <SortTh numeric label="Hoàn trả" sortKey="refund" sort={buyerSort} onSort={setBuyerSort} />
+                <SortTh numeric label="Chi tiêu thuần" sortKey="net" sort={buyerSort} onSort={setBuyerSort} />
                 <th className="w-8" />
               </tr>
             </thead>

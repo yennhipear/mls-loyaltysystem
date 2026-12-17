@@ -86,3 +86,4 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 
 ## Quản trị: doanh thu theo hạng và Top khách
 - [x] Mục "Hạng & Top khách" trong tab Doanh thu: bảng theo hạng, Top 20 khách chi tiêu, chi tiết đơn hàng trong kỳ của từng khách
+- [x] Nút sắp xếp cao–thấp / thấp–cao trên mọi cột số của các bảng Quản trị

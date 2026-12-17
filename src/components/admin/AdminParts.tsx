@@ -234,13 +234,14 @@ export function Pager({
   );
 }
 
-/** Header cell of a date column: click to sort latest-first, earliest-first, then back to the default order. */
+/** Header cell of a date or number column: click to sort one way, the other way, then back to the default order. */
 export function SortTh({
   label,
   sortKey,
   sort,
   onSort,
   first = "desc",
+  numeric = false,
   className,
 }: {
   label: string;
@@ -248,19 +249,25 @@ export function SortTh({
   sort: DateSort | null;
   onSort: (next: DateSort | null) => void;
   first?: SortDir;
+  /** Number column: right-aligned, high-to-low first */
+  numeric?: boolean;
   className?: string;
 }) {
   const dir = sort?.key === sortKey ? sort.dir : null;
   const Icon = dir === "asc" ? ArrowUp : dir === "desc" ? ArrowDown : ArrowUpDown;
   const state =
     dir === "desc"
-      ? "đang xếp ngày muộn nhất trước"
+      ? numeric
+        ? "đang xếp từ cao đến thấp"
+        : "đang xếp ngày muộn nhất trước"
       : dir === "asc"
-        ? "đang xếp ngày sớm nhất trước"
+        ? numeric
+          ? "đang xếp từ thấp đến cao"
+          : "đang xếp ngày sớm nhất trước"
         : "chưa sắp xếp";
   return (
     <th
-      className={className}
+      className={cn(numeric && "text-right", className)}
       aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}
     >
       <button

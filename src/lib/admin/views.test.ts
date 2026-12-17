@@ -10,6 +10,7 @@ import {
   offerStatus,
   paginate,
   vietnamDateKey,
+  sortByNumber,
 } from "./views";
 
 const now = new Date("2026-12-15T09:00:00+07:00");
@@ -121,5 +122,13 @@ describe("admin views", () => {
     expect(matchesMemberStatus({ ...c, restrictions: { blockRedeem: true } }, "restricted")).toBe(
       true,
     );
+  });
+});
+
+describe("number columns", () => {
+  it("sorts high to low and low to high, rows without a value last", () => {
+    const rows = [{ n: 5 }, { n: null }, { n: -2 }, { n: 40 }];
+    expect(sortByNumber(rows, (r) => r.n, "desc").map((r) => r.n)).toEqual([40, 5, -2, null]);
+    expect(sortByNumber(rows, (r) => r.n, "asc").map((r) => r.n)).toEqual([-2, 5, 40, null]);
   });
 });

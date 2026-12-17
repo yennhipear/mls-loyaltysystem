@@ -17,6 +17,7 @@ import {
   inPeriod,
   paginate,
   sortByDate,
+  sortByNumber,
   textMatch,
   type DateSort,
   type Period,
@@ -88,7 +89,11 @@ export function TransactionsPanel() {
 
   const added = history.reduce((s, { tx }) => s + Math.max(0, tx.points), 0);
   const removed = history.reduce((s, { tx }) => s + Math.min(0, tx.points), 0);
-  const sorted = dateSort ? sortByDate(history, (r) => r.tx.createdAt, dateSort.dir) : history;
+  const sorted = !dateSort
+    ? history
+    : dateSort.key === "points" || dateSort.key === "balance"
+      ? sortByNumber(history, (r) => (dateSort.key === "points" ? r.tx.points : r.balance), dateSort.dir)
+      : sortByDate(history, (r) => r.tx.createdAt, dateSort.dir);
   const view = paginate(sorted, page, PAGE_SIZE);
   const active =
     !!query || type !== "all" || period !== "all" || sort !== "newest" || dateSort !== null;
@@ -168,8 +173,8 @@ export function TransactionsPanel() {
               <th>Thành viên</th>
               <th>Loại</th>
               <th>Nội dung</th>
-              <th className="text-right">Điểm</th>
-              <th className="text-right">Số dư sau</th>
+              <SortTh numeric label="Điểm" sortKey="points" sort={dateSort} onSort={set(setDateSort)} />
+              <SortTh numeric label="Số dư sau" sortKey="balance" sort={dateSort} onSort={set(setDateSort)} />
             </tr>
           </thead>
           <tbody>

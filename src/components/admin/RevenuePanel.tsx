@@ -28,6 +28,7 @@ import {
   inAdminDateFilter,
   paginate,
   sortByDate,
+  sortByNumber,
   textMatch,
   vietnamDateKey,
   type AdminDateFilter as DateFilterValue,
@@ -36,6 +37,7 @@ import {
 import { formatDateTime, formatVND } from "@/lib/format";
 import { PRODUCT_CATEGORIES, PRODUCTS } from "@/lib/loyalty/seed";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
+import type { Invoice } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
 
 const BUYER_OPTIONS = [
@@ -85,6 +87,20 @@ type ProductSort = keyof typeof PRODUCT_SORTS;
 const PRODUCT_SORT_OPTIONS = (Object.keys(PRODUCT_SORTS) as ProductSort[]).map(
   (k) => [k, PRODUCT_SORTS[k][0]] as const,
 );
+const INVOICE_NUMBERS: Record<string, (inv: Invoice) => number> = {
+  units: invoiceUnits,
+  subtotal: (inv) => inv.subtotal,
+  discount: (inv) => inv.discount,
+  paid: (inv) => inv.paid,
+  refund: invoiceRefund,
+};
+const PRODUCT_NUMBERS: Record<string, (r: ProductSalesRow) => number> = {
+  price: (r) => r.product.price,
+  sold: (r) => r.sold,
+  returned: (r) => r.returned,
+  amount: (r) => r.amount,
+  onHand: (r) => r.onHand,
+};
 const PAGE_SIZE = 15;
 
 const stockLevel = (onHand: number) => (onHand === 0 ? "out" : onHand <= LOW_STOCK ? "low" : "in");
@@ -106,6 +122,7 @@ export function RevenuePanel() {
   const [category, setCategory] = useState<(typeof CATEGORY_OPTIONS)[number][0]>("all");
   const [stock, setStock] = useState<(typeof STOCK_OPTIONS)[number][0]>("all");
   const [productSort, setProductSort] = useState<ProductSort>("amount");
+  const [productColSort, setProductColSort] = useState<DateSort | null>(null);
   const [productPage, setProductPage] = useState(1);
 
   const currentYear = Number(vietnamDateKey(now.toISOString()).slice(0, 4));
@@ -131,8 +148,11 @@ export function RevenuePanel() {
       textMatch(`${inv.id} ${c?.name ?? "Khách lẻ"} ${c?.phone ?? ""} ${c?.memberCode ?? ""}`, query)
     );
   });
+  const invoiceNumber = dateSort ? INVOICE_NUMBERS[dateSort.key] : undefined;
   const invoiceView = paginate(
-    sortByDate(invoiceRows, (inv) => inv.createdAt, dateSort?.dir ?? "desc"),
+    dateSort && invoiceNumber
+      ? sortByNumber(invoiceRows, invoiceNumber, dateSort.dir)
+      : sortByDate(invoiceRows, (inv) => inv.createdAt, dateSort?.dir ?? "desc"),
     page,
     PAGE_SIZE,
   );
@@ -144,7 +164,14 @@ export function RevenuePanel() {
         textMatch(`${r.product.name} ${r.product.barcode}`, productQuery),
     )
     .sort(PRODUCT_SORTS[productSort][1]);
-  const productView = paginate(productRows, productPage, PAGE_SIZE);
+  const productNumber = productColSort ? PRODUCT_NUMBERS[productColSort.key] : undefined;
+  const productView = paginate(
+    productColSort && productNumber
+      ? sortByNumber(productRows, productNumber, productColSort.dir)
+      : productRows,
+    productPage,
+    PAGE_SIZE,
+  );
   const outOfStock = report.products.filter((r) => r.onHand === 0).length;
   const lowStock = report.products.filter((r) => stockLevel(r.onHand) === "low").length;
   const topCategory = Math.max(1, ...report.byCategory.map((c) => c.amount));
@@ -314,11 +341,41 @@ export function RevenuePanel() {
                   />
                   <th>Mã hoá đơn</th>
                   <th>Khách hàng</th>
-                  <th className="text-right">Số lượng</th>
-                  <th className="text-right">Tạm tính</th>
-                  <th className="text-right">Giảm giá</th>
-                  <th className="text-right">Thực thu</th>
-                  <th className="text-right">Hoàn trả</th>
+                  <SortTh
+                    numeric
+                    label="Số lượng"
+                    sortKey="units"
+                    sort={dateSort}
+                    onSort={reset(setDateSort, setPage)}
+                  />
+                  <SortTh
+                    numeric
+                    label="Tạm tính"
+                    sortKey="subtotal"
+                    sort={dateSort}
+                    onSort={reset(setDateSort, setPage)}
+                  />
+                  <SortTh
+                    numeric
+                    label="Giảm giá"
+                    sortKey="discount"
+                    sort={dateSort}
+                    onSort={reset(setDateSort, setPage)}
+                  />
+                  <SortTh
+                    numeric
+                    label="Thực thu"
+                    sortKey="paid"
+                    sort={dateSort}
+                    onSort={reset(setDateSort, setPage)}
+                  />
+                  <SortTh
+                    numeric
+                    label="Hoàn trả"
+                    sortKey="refund"
+                    sort={dateSort}
+                    onSort={reset(setDateSort, setPage)}
+                  />
                   <th>Trạng thái</th>
                 </tr>
               </thead>
@@ -375,13 +432,18 @@ export function RevenuePanel() {
         <div className="space-y-4">
           <Toolbar
             active={
-              !!productQuery || category !== "all" || stock !== "all" || productSort !== "amount"
+              !!productQuery ||
+              category !== "all" ||
+              stock !== "all" ||
+              productSort !== "amount" ||
+              productColSort !== null
             }
             onReset={() => {
               setProductQuery("");
               setCategory("all");
               setStock("all");
               setProductSort("amount");
+              setProductColSort(null);
               setProductPage(1);
             }}
           >
@@ -406,7 +468,11 @@ export function RevenuePanel() {
             <FilterSelect
               label="Sắp xếp"
               value={productSort}
-              onChange={reset(setProductSort, setProductPage)}
+              onChange={(v) => {
+                setProductSort(v);
+                setProductColSort(null);
+                setProductPage(1);
+              }}
               options={PRODUCT_SORT_OPTIONS}
             />
           </Toolbar>
@@ -421,11 +487,41 @@ export function RevenuePanel() {
                 <tr>
                   <th>Sản phẩm</th>
                   <th>Danh mục</th>
-                  <th className="text-right">Giá bán</th>
-                  <th className="text-right">Đã bán</th>
-                  <th className="text-right">Trả lại</th>
-                  <th className="text-right">Doanh thu</th>
-                  <th className="text-right">Tồn kho</th>
+                  <SortTh
+                    numeric
+                    label="Giá bán"
+                    sortKey="price"
+                    sort={productColSort}
+                    onSort={reset(setProductColSort, setProductPage)}
+                  />
+                  <SortTh
+                    numeric
+                    label="Đã bán"
+                    sortKey="sold"
+                    sort={productColSort}
+                    onSort={reset(setProductColSort, setProductPage)}
+                  />
+                  <SortTh
+                    numeric
+                    label="Trả lại"
+                    sortKey="returned"
+                    sort={productColSort}
+                    onSort={reset(setProductColSort, setProductPage)}
+                  />
+                  <SortTh
+                    numeric
+                    label="Doanh thu"
+                    sortKey="amount"
+                    sort={productColSort}
+                    onSort={reset(setProductColSort, setProductPage)}
+                  />
+                  <SortTh
+                    numeric
+                    label="Tồn kho"
+                    sortKey="onHand"
+                    sort={productColSort}
+                    onSort={reset(setProductColSort, setProductPage)}
+                  />
                   <th>Tình trạng</th>
                 </tr>
               </thead>

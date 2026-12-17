@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { EmptyRow, FilterSelect, Pager, Pill, SearchField, SortTh, Toolbar, type Tone } from "@/components/admin/AdminParts";
-import { BUCKET_STATUS_LABELS, bucketStatus, inYearMonth, paginate, sortByDate, textMatch, type BucketStatus, type DateSort } from "@/lib/admin/views";
+import { BUCKET_STATUS_LABELS, bucketStatus, inYearMonth, paginate, sortByDate, sortByNumber, textMatch, type BucketStatus, type DateSort } from "@/lib/admin/views";
 import { formatDate, formatPoints, formatTime } from "@/lib/format";
 import { bucketLabel, cycleById, daysUntilVN, nextCycle, startOfMonthVN, endOfMonthVN, type JobSummary } from "@/lib/loyalty/engine";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
@@ -73,7 +73,10 @@ export function ExpiryPanel() {
       (statusFilter === "all" || bucketStatus(b, now) === statusFilter) &&
       (kind === "all" || (kind === "legacy") === (b.month === "legacy")) &&
       inMonth(b));
-  const rows = sortByDate(filtered, (r) => r.b.expiresAt, dateSort?.dir ?? "asc");
+  const rows =
+    dateSort?.key === "earned" || dateSort?.key === "remaining"
+      ? sortByNumber(filtered, (r) => (dateSort.key === "earned" ? r.b.earned : r.b.remaining), dateSort.dir)
+      : sortByDate(filtered, (r) => r.b.expiresAt, dateSort?.dir ?? "asc");
   const remaining = rows.reduce((s, { b }) => s + (b.sweptAt ? 0 : b.remaining), 0);
   const view = paginate(rows, page, PAGE_SIZE);
   const set = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); setPage(1); };
@@ -146,8 +149,8 @@ export function ExpiryPanel() {
               <tr>
                 <th>Thành viên</th>
                 <th>Rổ điểm</th>
-                <th className="text-right">Đã tích</th>
-                <th className="text-right">Còn lại</th>
+                <SortTh numeric label="Đã tích" sortKey="earned" sort={dateSort} onSort={set(setDateSort)} />
+                <SortTh numeric label="Còn lại" sortKey="remaining" sort={dateSort} onSort={set(setDateSort)} />
                 <SortTh label="Ngày hết hạn" sortKey="expires" first="desc" sort={dateSort} onSort={set(setDateSort)} />
                 <th>Kết quả xử lý</th>
               </tr>

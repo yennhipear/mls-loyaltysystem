@@ -36,6 +36,7 @@ import {
   textMatch,
   type OfferStatus,
   sortByDate,
+  sortByNumber,
   type DateSort,
 } from "@/lib/admin/views";
 import { formatDate, formatPoints, formatVND } from "@/lib/format";
@@ -124,9 +125,11 @@ export function OffersPanel() {
   if (sort === "stock") rows.sort((a, b) => (a.stock ?? Infinity) - (b.stock ?? Infinity));
   if (sort === "issued") rows.sort((a, b) => issuedOf(b).total - issuedOf(a).total);
   if (sort === "name") rows.sort((a, b) => a.name.localeCompare(b.name, "vi"));
-  const sorted = dateSort
-    ? sortByDate(rows, (o) => (dateSort.key === "start" ? o.startAt : o.endAt), dateSort.dir)
-    : rows;
+  const sorted = !dateSort
+    ? rows
+    : dateSort.key === "issued" || dateSort.key === "stock"
+      ? sortByNumber(rows, (o) => (dateSort.key === "issued" ? issuedOf(o).total : o.stock), dateSort.dir)
+      : sortByDate(rows, (o) => (dateSort.key === "start" ? o.startAt : o.endAt), dateSort.dir);
   const view = paginate(sorted, page, PAGE_SIZE);
   const active =
     !!query || status !== "all" || tier !== "all" || occasion !== "all" ||
@@ -242,8 +245,8 @@ export function OffersPanel() {
                 sort={dateSort}
                 onSort={set(setDateSort)}
               />
-              <th className="text-right">Đã phát</th>
-              <th className="text-right">Còn lại</th>
+              <SortTh numeric label="Đã phát" sortKey="issued" sort={dateSort} onSort={set(setDateSort)} />
+              <SortTh numeric label="Còn lại" sortKey="stock" sort={dateSort} onSort={set(setDateSort)} />
               <th>Trạng thái</th>
               <th className="sticky right-0 text-center shadow-[-1px_0_0_var(--border)]">
                 Thao tác

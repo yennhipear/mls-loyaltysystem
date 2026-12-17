@@ -120,6 +120,21 @@ export function sortByDate<T>(
   });
 }
 
+/** Sorts by a number column; rows without a value always go last, whichever direction. */
+export function sortByNumber<T>(
+  rows: readonly T[],
+  get: (row: T) => number | undefined | null,
+  dir: SortDir,
+): T[] {
+  const value = (row: T) => get(row) ?? NaN;
+  return [...rows].sort((a, b) => {
+    const x = value(a);
+    const y = value(b);
+    if (Number.isNaN(x) || Number.isNaN(y)) return Number(Number.isNaN(x)) - Number(Number.isNaN(y));
+    return dir === "asc" ? x - y : y - x;
+  });
+}
+
 /** Year / month of a moment on the Vietnamese calendar; `null` means "any". */
 export function inYearMonth(iso: string, year: number | null, month: number | null): boolean {
   const d = new Date(Date.parse(iso) + VN_OFFSET_MS);
