@@ -23,11 +23,11 @@ function AppPage() {
     <div className="min-h-screen bg-paper">
       <PrototypeNav />
       <main className="mx-auto flex max-w-[1100px] flex-col items-center gap-6 px-4 py-6 lg:flex-row lg:items-start lg:justify-center">
+        <CustomerApp />
         <aside className="w-full max-w-[410px] rounded-3xl border border-border bg-card p-4 shadow-soft lg:sticky lg:top-6 lg:max-w-[280px]">
           <CustomerPicker label="Đăng nhập với tư cách" />
           <p className="mt-3 text-[11px] text-muted-foreground">Chỉ có trong bản demo — app thật đăng nhập bằng SĐT + OTP.</p>
         </aside>
-        <CustomerApp />
       </main>
     </div>
   );
