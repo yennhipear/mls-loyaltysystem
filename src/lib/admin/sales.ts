@@ -1,10 +1,21 @@
 import type { Product } from "../loyalty/seed";
-import type { Invoice } from "../loyalty/types";
+import type { Customer, Invoice, TierId } from "../loyalty/types";
 import { stockOnHand } from "../pos/catalog";
 
 /** Revenue and product figures for the Admin "Doanh thu" tab, derived from invoices only — nothing is stored. */
 
 export type InvoiceReturnState = "none" | "partial" | "full";
+
+/** Invoice list filter uses the linked customer's current rank; guests have no customer ID. */
+export function matchesInvoiceBuyer(
+  invoice: Pick<Invoice, "customerId">,
+  customer: Pick<Customer, "id" | "tier"> | undefined,
+  buyer: "all" | "guest" | TierId,
+): boolean {
+  if (buyer === "all") return true;
+  if (buyer === "guest") return !invoice.customerId;
+  return !!invoice.customerId && customer?.id === invoice.customerId && customer.tier === buyer;
+}
 
 export function invoiceReturnState(invoice: Invoice): InvoiceReturnState {
   const returned = invoice.lines.reduce((sum, line) => sum + line.returnedQty, 0);

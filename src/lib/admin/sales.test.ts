@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Product } from "@/lib/loyalty/seed";
 import type { Invoice } from "@/lib/loyalty/types";
-import { invoiceReturnState, salesReport } from "./sales";
+import { invoiceReturnState, matchesInvoiceBuyer, salesReport } from "./sales";
 import { inYearMonth, sortByDate, toggleDateSort } from "./views";
 
 const product = (id: string, price: number, stock: number): Product =>
@@ -73,6 +73,30 @@ describe("salesReport", () => {
   it("labels how much of an invoice was returned", () => {
     expect(invoiceReturnState(invoices[0]!)).toBe("partial");
     expect(invoiceReturnState(invoices[1]!)).toBe("none");
+  });
+});
+
+describe("invoice buyer filter", () => {
+  const linked = { customerId: "c1" };
+  const guest = {};
+
+  it("includes all customers and guests for Tất cả khách", () => {
+    expect(matchesInvoiceBuyer(linked, undefined, "all")).toBe(true);
+    expect(matchesInvoiceBuyer(guest, undefined, "all")).toBe(true);
+  });
+
+  it.each(["vip", "gold", "silver", "member"] as const)("matches only current rank %s", (tier) => {
+    expect(matchesInvoiceBuyer(linked, { id: "c1", tier }, tier)).toBe(true);
+    expect(matchesInvoiceBuyer(linked, { id: "c1", tier: tier === "member" ? "silver" : "member" }, tier)).toBe(false);
+    expect(matchesInvoiceBuyer(guest, undefined, tier)).toBe(false);
+    expect(matchesInvoiceBuyer(linked, undefined, tier)).toBe(false);
+    expect(matchesInvoiceBuyer(linked, { id: "c2", tier }, tier)).toBe(false);
+  });
+
+  it("includes only invoices with no member for Khách lẻ", () => {
+    expect(matchesInvoiceBuyer(guest, undefined, "guest")).toBe(true);
+    expect(matchesInvoiceBuyer(linked, { id: "c1", tier: "member" }, "guest")).toBe(false);
+    expect(matchesInvoiceBuyer(linked, undefined, "guest")).toBe(false);
   });
 });
 

@@ -17,6 +17,7 @@ import {
   invoiceRefund,
   invoiceReturnState,
   invoiceUnits,
+  matchesInvoiceBuyer,
   salesReport,
   type InvoiceReturnState,
   type ProductSalesRow,
@@ -37,7 +38,10 @@ import { cn } from "@/lib/utils";
 
 const BUYER_OPTIONS = [
   ["all", "Tất cả khách"],
-  ["member", "Thành viên"],
+  ["vip", "Hạng Kim Cương"],
+  ["gold", "Hạng Vàng"],
+  ["silver", "Hạng Bạc"],
+  ["member", "Hạng Thành Viên"],
   ["guest", "Khách lẻ"],
 ] as const;
 const RETURN_LABELS: Record<InvoiceReturnState, [string, Tone]> = {
@@ -120,7 +124,7 @@ export function RevenuePanel() {
   const invoiceRows = report.invoices.filter((inv) => {
     const c = customerOf(inv.customerId);
     return (
-      (buyer === "all" || (buyer === "member") === !!inv.customerId) &&
+      matchesInvoiceBuyer(inv, c, buyer) &&
       (returned === "all" || invoiceReturnState(inv) === returned) &&
       textMatch(`${inv.id} ${c?.name ?? "Khách lẻ"} ${c?.phone ?? ""} ${c?.memberCode ?? ""}`, query)
     );
