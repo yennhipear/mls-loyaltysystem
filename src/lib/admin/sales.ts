@@ -58,7 +58,14 @@ export interface SalesReport {
   averageInvoice: number;
   unitsSold: number;
   products: ProductSalesRow[];
-  byCategory: { category: ProductCategory; qty: number; amount: number }[];
+  /** `qty` is net of returns; `sold` and `returned` are the gross counts the product table shows */
+  byCategory: {
+    category: ProductCategory;
+    qty: number;
+    sold: number;
+    returned: number;
+    amount: number;
+  }[];
 }
 
 /**
@@ -99,14 +106,18 @@ export function salesReport(
   });
   const categories = new Map<
     ProductCategory,
-    { category: ProductCategory; qty: number; amount: number }
+    { category: ProductCategory; qty: number; sold: number; returned: number; amount: number }
   >();
   for (const row of rows) {
     const c = categories.get(row.product.category) ?? {
       category: row.product.category,
       qty: 0,
+      sold: 0,
+      returned: 0,
       amount: 0,
     };
+    c.sold += row.sold;
+    c.returned += row.returned;
     c.qty += row.netQty;
     c.amount += row.amount;
     categories.set(row.product.category, c);
@@ -159,7 +170,15 @@ export function buyerSpending(
 ): BuyerSpend[] {
   const rows = new Map<string, BuyerSpend>();
   for (const customer of customers) {
-    rows.set(customer.id, { customer, invoices: [], orders: 0, units: 0, spend: 0, refund: 0, net: 0 });
+    rows.set(customer.id, {
+      customer,
+      invoices: [],
+      orders: 0,
+      units: 0,
+      spend: 0,
+      refund: 0,
+      net: 0,
+    });
   }
   for (const invoice of allInvoices) {
     const row = invoice.customerId ? rows.get(invoice.customerId) : undefined;
@@ -181,9 +200,7 @@ export function buyerSpending(
     }))
     .sort(
       (a, b) =>
-        b.net - a.net ||
-        b.spend - a.spend ||
-        a.customer.name.localeCompare(b.customer.name, "vi"),
+        b.net - a.net || b.spend - a.spend || a.customer.name.localeCompare(b.customer.name, "vi"),
     );
 }
 

@@ -146,7 +146,10 @@ export function RevenuePanel() {
     return (
       matchesInvoiceBuyer(inv, c, buyer) &&
       (returned === "all" || invoiceReturnState(inv) === returned) &&
-      textMatch(`${inv.id} ${c?.name ?? "Khách lẻ"} ${c?.phone ?? ""} ${c?.memberCode ?? ""}`, query)
+      textMatch(
+        `${inv.id} ${c?.name ?? "Khách lẻ"} ${c?.phone ?? ""} ${c?.memberCode ?? ""}`,
+        query,
+      )
     );
   });
   const invoiceNumber = dateSort ? INVOICE_NUMBERS[dateSort.key] : undefined;
@@ -177,6 +180,7 @@ export function RevenuePanel() {
     (r) => category === "all" || r.product.category === category,
   );
   const totalSold = productRows.reduce((sum, r) => sum + r.sold, 0);
+  const totalReturned = productRows.reduce((sum, r) => sum + r.returned, 0);
   const outOfStock = categoryRows.filter((r) => r.onHand === 0).length;
   const lowStock = categoryRows.filter((r) => stockLevel(r.onHand) === "low").length;
   const topCategory = Math.max(1, ...report.byCategory.map((c) => c.amount));
@@ -200,7 +204,12 @@ export function RevenuePanel() {
       `${report.returnCount} lượt trả hàng`,
       report.refundTotal > 0 ? "text-destructive" : "",
     ],
-    ["Doanh thu thuần", formatVND(report.netRevenue), "Doanh thu trừ tiền hoàn trả", "text-primary"],
+    [
+      "Doanh thu thuần",
+      formatVND(report.netRevenue),
+      "Doanh thu trừ tiền hoàn trả",
+      "text-primary",
+    ],
   ];
   const reset =
     <T,>(fn: (v: T) => void, pager: (p: number) => void) =>
@@ -229,9 +238,15 @@ export function RevenuePanel() {
         }
       />
 
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" aria-label="Tổng quan doanh thu">
+      <dl
+        className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"
+        aria-label="Tổng quan doanh thu"
+      >
         {kpis.map(([label, value, note, tone]) => (
-          <div key={label} className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-soft">
+          <div
+            key={label}
+            className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-soft"
+          >
             <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
             <dd className={cn("mt-1 truncate font-display text-2xl font-extrabold tabular", tone)}>
               {value}
@@ -370,7 +385,9 @@ export function RevenuePanel() {
                       </td>
                       <td className="whitespace-nowrap font-mono text-xs">{inv.id}</td>
                       <td>
-                        <p className={cn("font-semibold", !c && "font-normal text-muted-foreground")}>
+                        <p
+                          className={cn("font-semibold", !c && "font-normal text-muted-foreground")}
+                        >
                           {c?.name ?? "Khách lẻ"}
                         </p>
                         {c && (
@@ -455,7 +472,8 @@ export function RevenuePanel() {
                           <span className="font-semibold">{formatVND(c.amount)}</span>
                           <span className="text-xs text-muted-foreground">
                             {" "}
-                            · {c.qty} sản phẩm
+                            · {c.sold.toLocaleString("vi-VN")} đã bán
+                            {c.returned > 0 && ` · ${c.returned.toLocaleString("vi-VN")} đã trả`}
                           </span>
                         </span>
                       </div>
@@ -520,14 +538,12 @@ export function RevenuePanel() {
               options={PRODUCT_SORT_OPTIONS}
             />
           </Toolbar>
-          <p ref={productListRef} className="scroll-mt-24 text-sm text-muted-foreground">
-            <span className="font-semibold text-foreground">Tổng cộng</span>{" "}
-            {productRows.length} sản phẩm ·{" "}
-            <span className="font-semibold text-foreground">
-              {totalSold.toLocaleString("vi-VN")} sản phẩm đã bán
-            </span>{" "}
-            · <span className="font-semibold text-destructive">{outOfStock} hết hàng</span> ·{" "}
-            <span className="font-semibold text-warning-foreground">{lowStock} sắp hết</span>
+          <p ref={productListRef} className="scroll-mt-24 text-sm font-semibold text-foreground">
+            Tổng cộng {productRows.length} sản phẩm · {totalSold.toLocaleString("vi-VN")} sản phẩm
+            đã bán
+            {totalReturned > 0 && ` · ${totalReturned.toLocaleString("vi-VN")} đã trả`} ·{" "}
+            <span className="text-destructive">{outOfStock} hết hàng</span> ·{" "}
+            <span className="text-warning-foreground">{lowStock} sắp hết</span>
           </p>
           <div className="admin-table-wrap">
             <table className="admin-table min-w-[980px]">
@@ -612,7 +628,11 @@ export function RevenuePanel() {
                       <td className="text-right font-semibold tabular">{formatVND(r.amount)}</td>
                       <td className="text-right tabular">{r.onHand}</td>
                       <td>
-                        <Pill tone={level === "out" ? "danger" : level === "low" ? "warning" : "success"}>
+                        <Pill
+                          tone={
+                            level === "out" ? "danger" : level === "low" ? "warning" : "success"
+                          }
+                        >
                           {level === "out" ? "Hết hàng" : level === "low" ? "Sắp hết" : "Còn hàng"}
                         </Pill>
                       </td>
