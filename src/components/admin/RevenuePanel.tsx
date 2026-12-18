@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { BarChart3, Crown, Package, Receipt } from "lucide-react";
+import { useRef, useState } from "react";
+import { BarChart3, ChevronRight, Crown, Package, Receipt } from "lucide-react";
 
 import { AdminDateFilter, adminDateFilterLabel } from "@/components/admin/AdminDateFilter";
 import {
@@ -124,6 +124,7 @@ export function RevenuePanel() {
   const [productSort, setProductSort] = useState<ProductSort>("amount");
   const [productColSort, setProductColSort] = useState<DateSort | null>(null);
   const [productPage, setProductPage] = useState(1);
+  const productListRef = useRef<HTMLParagraphElement>(null);
 
   const currentYear = Number(vietnamDateKey(now.toISOString()).slice(0, 4));
   const availableYears = [
@@ -172,8 +173,11 @@ export function RevenuePanel() {
     productPage,
     PAGE_SIZE,
   );
-  const outOfStock = report.products.filter((r) => r.onHand === 0).length;
-  const lowStock = report.products.filter((r) => stockLevel(r.onHand) === "low").length;
+  const categoryRows = report.products.filter(
+    (r) => category === "all" || r.product.category === category,
+  );
+  const outOfStock = categoryRows.filter((r) => r.onHand === 0).length;
+  const lowStock = categoryRows.filter((r) => stockLevel(r.onHand) === "low").length;
   const topCategory = Math.max(1, ...report.byCategory.map((c) => c.amount));
 
   const kpis: [string, string, string, string?][] = [
@@ -409,24 +413,64 @@ export function RevenuePanel() {
               <h3 className="font-display text-base font-bold">Doanh thu theo danh mục</h3>
               <p className="text-xs text-muted-foreground">Theo giá bán, đã trừ hàng trả</p>
             </div>
-            <ul className="mt-3 grid gap-x-8 gap-y-3 md:grid-cols-2">
-              {report.byCategory.map((c) => (
-                <li key={c.category} className="min-w-0">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-sm">
-                    <span className="truncate font-medium">{c.category}</span>
-                    <span className="tabular">
-                      <span className="font-semibold">{formatVND(c.amount)}</span>
-                      <span className="text-xs text-muted-foreground"> · {c.qty} sản phẩm</span>
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{ width: `${(c.amount / topCategory) * 100}%` }}
-                    />
-                  </div>
-                </li>
-              ))}
+            <p className="mt-1 text-xs text-muted-foreground">
+              Bấm vào một danh mục để xem sản phẩm của danh mục đó ở bảng bên dưới.
+            </p>
+            <ul className="mt-3 grid gap-x-6 gap-y-1.5 md:grid-cols-2">
+              {report.byCategory.map((c) => {
+                const active = category === c.category;
+                return (
+                  <li key={c.category} className="min-w-0">
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const next = active ? "all" : c.category;
+                        setCategory(next);
+                        setProductPage(1);
+                        if (next !== "all") {
+                          productListRef.current?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "start",
+                          });
+                        }
+                      }}
+                      className={cn(
+                        "w-full rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-secondary",
+                        active && "bg-secondary ring-1 ring-primary/40",
+                      )}
+                    >
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-sm">
+                        <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                          <ChevronRight
+                            className={cn(
+                              "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                              active && "rotate-90 text-primary",
+                            )}
+                          />
+                          <span className="truncate">{c.category}</span>
+                        </span>
+                        <span className="tabular">
+                          <span className="font-semibold">{formatVND(c.amount)}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {" "}
+                            · {c.qty} sản phẩm
+                          </span>
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 rounded-full bg-muted">
+                        <div
+                          className={cn(
+                            "h-full rounded-full",
+                            active ? "bg-primary" : "bg-primary/70",
+                          )}
+                          style={{ width: `${(c.amount / topCategory) * 100}%` }}
+                        />
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
           <Toolbar
@@ -475,8 +519,8 @@ export function RevenuePanel() {
               options={PRODUCT_SORT_OPTIONS}
             />
           </Toolbar>
-          <p className="text-sm text-muted-foreground">
-            {report.products.length} sản phẩm ·{" "}
+          <p ref={productListRef} className="scroll-mt-24 text-sm text-muted-foreground">
+            {productRows.length} sản phẩm ·{" "}
             <span className="font-semibold text-destructive">{outOfStock} hết hàng</span> ·{" "}
             <span className="font-semibold text-warning-foreground">{lowStock} sắp hết</span>
           </p>

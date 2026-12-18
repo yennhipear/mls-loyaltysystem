@@ -1,4 +1,4 @@
-import type { Product } from "../loyalty/seed";
+import type { Product, ProductCategory } from "../loyalty/seed";
 import type { Customer, Invoice, TierId } from "../loyalty/types";
 import { stockOnHand } from "../pos/catalog";
 
@@ -58,7 +58,7 @@ export interface SalesReport {
   averageInvoice: number;
   unitsSold: number;
   products: ProductSalesRow[];
-  byCategory: { category: string; qty: number; amount: number }[];
+  byCategory: { category: ProductCategory; qty: number; amount: number }[];
 }
 
 /**
@@ -97,7 +97,10 @@ export function salesReport(
       onHand: onHand.get(product.id) ?? 0,
     };
   });
-  const categories = new Map<string, { category: string; qty: number; amount: number }>();
+  const categories = new Map<
+    ProductCategory,
+    { category: ProductCategory; qty: number; amount: number }
+  >();
   for (const row of rows) {
     const c = categories.get(row.product.category) ?? {
       category: row.product.category,
