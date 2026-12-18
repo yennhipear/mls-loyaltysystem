@@ -176,6 +176,7 @@ export function RevenuePanel() {
   const categoryRows = report.products.filter(
     (r) => category === "all" || r.product.category === category,
   );
+  const totalSold = productRows.reduce((sum, r) => sum + r.sold, 0);
   const outOfStock = categoryRows.filter((r) => r.onHand === 0).length;
   const lowStock = categoryRows.filter((r) => stockLevel(r.onHand) === "low").length;
   const topCategory = Math.max(1, ...report.byCategory.map((c) => c.amount));
@@ -520,8 +521,12 @@ export function RevenuePanel() {
             />
           </Toolbar>
           <p ref={productListRef} className="scroll-mt-24 text-sm text-muted-foreground">
+            <span className="font-semibold text-foreground">Tổng cộng</span>{" "}
             {productRows.length} sản phẩm ·{" "}
-            <span className="font-semibold text-destructive">{outOfStock} hết hàng</span> ·{" "}
+            <span className="font-semibold text-foreground">
+              {totalSold.toLocaleString("vi-VN")} sản phẩm đã bán
+            </span>{" "}
+            · <span className="font-semibold text-destructive">{outOfStock} hết hàng</span> ·{" "}
             <span className="font-semibold text-warning-foreground">{lowStock} sắp hết</span>
           </p>
           <div className="admin-table-wrap">
