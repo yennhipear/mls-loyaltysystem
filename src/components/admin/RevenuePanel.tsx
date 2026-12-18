@@ -238,32 +238,6 @@ export function RevenuePanel() {
         ))}
       </dl>
 
-      <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
-          <h3 className="font-display text-base font-bold">Doanh thu theo danh mục</h3>
-          <p className="text-xs text-muted-foreground">Theo giá bán, đã trừ hàng trả</p>
-        </div>
-        <ul className="mt-3 grid gap-x-8 gap-y-3 md:grid-cols-2">
-          {report.byCategory.map((c) => (
-            <li key={c.category} className="min-w-0">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-sm">
-                <span className="truncate font-medium">{c.category}</span>
-                <span className="tabular">
-                  <span className="font-semibold">{formatVND(c.amount)}</span>
-                  <span className="text-xs text-muted-foreground"> · {c.qty} sản phẩm</span>
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary"
-                  style={{ width: `${(c.amount / topCategory) * 100}%` }}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-
       <div
         role="group"
         aria-label="Xem theo"
@@ -430,6 +404,31 @@ export function RevenuePanel() {
         </div>
       ) : (
         <div className="space-y-4">
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
+              <h3 className="font-display text-base font-bold">Doanh thu theo danh mục</h3>
+              <p className="text-xs text-muted-foreground">Theo giá bán, đã trừ hàng trả</p>
+            </div>
+            <ul className="mt-3 grid gap-x-8 gap-y-3 md:grid-cols-2">
+              {report.byCategory.map((c) => (
+                <li key={c.category} className="min-w-0">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-sm">
+                    <span className="truncate font-medium">{c.category}</span>
+                    <span className="tabular">
+                      <span className="font-semibold">{formatVND(c.amount)}</span>
+                      <span className="text-xs text-muted-foreground"> · {c.qty} sản phẩm</span>
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary"
+                      style={{ width: `${(c.amount / topCategory) * 100}%` }}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
           <Toolbar
             active={
               !!productQuery ||
