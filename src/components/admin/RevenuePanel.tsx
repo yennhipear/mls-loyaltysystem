@@ -105,7 +105,8 @@ const PRODUCT_NUMBERS: Record<string, (r: ProductSalesRow) => number> = {
 /** One row of the "Doanh thu theo danh mục" table. */
 interface CategoryStat {
   category: ProductCategory;
-  products: number;
+  /** Units on hand across the category's products */
+  stock: number;
   sold: number;
   returned: number;
   amount: number;
@@ -114,7 +115,7 @@ interface CategoryStat {
 }
 
 const CATEGORY_NUMBERS: Record<string, (r: CategoryStat) => number> = {
-  products: (r) => r.products,
+  stock: (r) => r.stock,
   sold: (r) => r.sold,
   returned: (r) => r.returned,
   amount: (r) => r.amount,
@@ -204,7 +205,9 @@ export function RevenuePanel() {
   );
   const categoryStats: CategoryStat[] = report.byCategory.map((c) => ({
     category: c.category,
-    products: report.products.filter((r) => r.product.category === c.category).length,
+    stock: report.products
+      .filter((r) => r.product.category === c.category)
+      .reduce((sum, r) => sum + r.onHand, 0),
     sold: c.sold,
     returned: c.returned,
     amount: c.amount,
@@ -217,18 +220,19 @@ export function RevenuePanel() {
       : categoryStats;
   const categoryTotal = categoryStats.reduce(
     (sum, c) => ({
-      products: sum.products + c.products,
+      stock: sum.stock + c.stock,
       sold: sum.sold + c.sold,
       returned: sum.returned + c.returned,
       amount: sum.amount + c.amount,
       share: sum.share + c.share,
     }),
-    { products: 0, sold: 0, returned: 0, amount: 0, share: 0 },
+    { stock: 0, sold: 0, returned: 0, amount: 0, share: 0 },
   );
   const totalSold = productRows.reduce((sum, r) => sum + r.sold, 0);
   const totalReturned = productRows.reduce((sum, r) => sum + r.returned, 0);
   const outOfStock = categoryRows.filter((r) => r.onHand === 0).length;
   const lowStock = categoryRows.filter((r) => stockLevel(r.onHand) === "low").length;
+  const totalStock = productRows.reduce((sum, r) => sum + r.onHand, 0);
 
   const kpis: [string, string, string, string?][] = [
     ["Doanh thu", formatVND(report.revenue), "Tiền thực thu, sau giảm giá coupon"],
@@ -488,8 +492,8 @@ export function RevenuePanel() {
                     <th>Danh mục</th>
                     <SortTh
                       numeric
-                      label="Sản phẩm"
-                      sortKey="products"
+                      label="Tồn kho"
+                      sortKey="stock"
                       sort={categorySort}
                       onSort={setCategorySort}
                     />
@@ -555,7 +559,7 @@ export function RevenuePanel() {
                           </button>
                         </td>
                         <td className="text-right tabular text-muted-foreground">
-                          {c.products.toLocaleString("vi-VN")}
+                          {c.stock.toLocaleString("vi-VN")}
                         </td>
                         <td className="text-right tabular">{c.sold.toLocaleString("vi-VN")}</td>
                         <td
@@ -578,7 +582,7 @@ export function RevenuePanel() {
                   <tr className="border-t border-border bg-muted/50 font-semibold">
                     <td>Tất cả danh mục</td>
                     <td className="text-right tabular">
-                      {categoryTotal.products.toLocaleString("vi-VN")}
+                      {categoryTotal.stock.toLocaleString("vi-VN")}
                     </td>
                     <td className="text-right tabular">
                       {categoryTotal.sold.toLocaleString("vi-VN")}
@@ -640,8 +644,8 @@ export function RevenuePanel() {
             />
           </Toolbar>
           <p ref={productListRef} className="scroll-mt-24 text-sm font-semibold text-foreground">
-            Tổng cộng {productRows.length} sản phẩm · {totalSold.toLocaleString("vi-VN")} sản phẩm
-            đã bán
+            Tổng cộng {totalStock.toLocaleString("vi-VN")} sản phẩm tồn kho ·{" "}
+            {totalSold.toLocaleString("vi-VN")} sản phẩm đã bán
             {totalReturned > 0 && ` · ${totalReturned.toLocaleString("vi-VN")} đã trả`} ·{" "}
             <span className="text-destructive">{outOfStock} hết hàng</span> ·{" "}
             <span className="text-warning-foreground">{lowStock} sắp hết</span>
