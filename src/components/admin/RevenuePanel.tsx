@@ -183,7 +183,6 @@ export function RevenuePanel() {
   const totalReturned = productRows.reduce((sum, r) => sum + r.returned, 0);
   const outOfStock = categoryRows.filter((r) => r.onHand === 0).length;
   const lowStock = categoryRows.filter((r) => stockLevel(r.onHand) === "low").length;
-  const topCategory = Math.max(1, ...report.byCategory.map((c) => c.amount));
 
   const kpis: [string, string, string, string?][] = [
     ["Doanh thu", formatVND(report.revenue), "Tiền thực thu, sau giảm giá coupon"],
@@ -429,7 +428,9 @@ export function RevenuePanel() {
           <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
               <h3 className="font-display text-base font-bold">Doanh thu theo danh mục</h3>
-              <p className="text-xs text-muted-foreground">Theo giá bán, đã trừ hàng trả</p>
+              <p className="text-xs text-muted-foreground">
+                Theo giá bán, đã trừ hàng trả · tỷ lệ % so với tổng doanh thu thuần
+              </p>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               Bấm vào một danh mục để xem sản phẩm của danh mục đó ở bảng bên dưới.
@@ -437,6 +438,8 @@ export function RevenuePanel() {
             <ul className="mt-3 grid gap-x-6 gap-y-1.5 md:grid-cols-2">
               {report.byCategory.map((c) => {
                 const active = category === c.category;
+                const share =
+                  report.netRevenue > 0 ? Math.round((c.amount / report.netRevenue) * 100) : 0;
                 return (
                   <li key={c.category} className="min-w-0">
                     <button
@@ -477,15 +480,9 @@ export function RevenuePanel() {
                           </span>
                         </span>
                       </div>
-                      <div className="mt-1.5 h-1.5 rounded-full bg-muted">
-                        <div
-                          className={cn(
-                            "h-full rounded-full",
-                            active ? "bg-primary" : "bg-primary/70",
-                          )}
-                          style={{ width: `${(c.amount / topCategory) * 100}%` }}
-                        />
-                      </div>
+                      <p className="mt-1 pl-5 text-xs text-muted-foreground tabular">
+                        Chiếm {share}% tổng doanh thu thuần
+                      </p>
                     </button>
                   </li>
                 );
