@@ -35,7 +35,7 @@ import {
   type DateSort,
 } from "@/lib/admin/views";
 import { formatDateTime, formatVND } from "@/lib/format";
-import { PRODUCT_CATEGORIES, PRODUCTS } from "@/lib/loyalty/seed";
+import { PRODUCT_CATEGORIES, PRODUCTS, type ProductCategory } from "@/lib/loyalty/seed";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import type { Invoice } from "@/lib/loyalty/types";
 import { cn } from "@/lib/utils";
@@ -101,6 +101,28 @@ const PRODUCT_NUMBERS: Record<string, (r: ProductSalesRow) => number> = {
   amount: (r) => r.amount,
   onHand: (r) => r.onHand,
 };
+
+/** One row of the "Doanh thu theo danh mục" table. */
+interface CategoryStat {
+  category: ProductCategory;
+  products: number;
+  sold: number;
+  returned: number;
+  amount: number;
+  /** % of the period's net revenue */
+  share: number;
+}
+
+const CATEGORY_NUMBERS: Record<string, (r: CategoryStat) => number> = {
+  products: (r) => r.products,
+  sold: (r) => r.sold,
+  returned: (r) => r.returned,
+  amount: (r) => r.amount,
+  share: (r) => r.share,
+};
+
+const shareLabel = (pct: number) => `${pct.toFixed(1).replace(".", ",")}%`;
+
 const PAGE_SIZE = 15;
 
 const stockLevel = (onHand: number) => (onHand === 0 ? "out" : onHand <= LOW_STOCK ? "low" : "in");
@@ -123,6 +145,7 @@ export function RevenuePanel() {
   const [stock, setStock] = useState<(typeof STOCK_OPTIONS)[number][0]>("all");
   const [productSort, setProductSort] = useState<ProductSort>("amount");
   const [productColSort, setProductColSort] = useState<DateSort | null>(null);
+  const [categorySort, setCategorySort] = useState<DateSort | null>(null);
   const [productPage, setProductPage] = useState(1);
   const productListRef = useRef<HTMLParagraphElement>(null);
 
@@ -178,6 +201,29 @@ export function RevenuePanel() {
   );
   const categoryRows = report.products.filter(
     (r) => category === "all" || r.product.category === category,
+  );
+  const categoryStats: CategoryStat[] = report.byCategory.map((c) => ({
+    category: c.category,
+    products: report.products.filter((r) => r.product.category === c.category).length,
+    sold: c.sold,
+    returned: c.returned,
+    amount: c.amount,
+    share: report.netRevenue > 0 ? (c.amount / report.netRevenue) * 100 : 0,
+  }));
+  const categoryNumber = categorySort ? CATEGORY_NUMBERS[categorySort.key] : undefined;
+  const categoryView =
+    categorySort && categoryNumber
+      ? sortByNumber(categoryStats, categoryNumber, categorySort.dir)
+      : categoryStats;
+  const categoryTotal = categoryStats.reduce(
+    (sum, c) => ({
+      products: sum.products + c.products,
+      sold: sum.sold + c.sold,
+      returned: sum.returned + c.returned,
+      amount: sum.amount + c.amount,
+      share: sum.share + c.share,
+    }),
+    { products: 0, sold: 0, returned: 0, amount: 0, share: 0 },
   );
   const totalSold = productRows.reduce((sum, r) => sum + r.sold, 0);
   const totalReturned = productRows.reduce((sum, r) => sum + r.returned, 0);
@@ -425,69 +471,127 @@ export function RevenuePanel() {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-soft">
+          <div className="space-y-2">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3">
               <h3 className="font-display text-base font-bold">Doanh thu theo danh mục</h3>
               <p className="text-xs text-muted-foreground">
                 Theo giá bán, đã trừ hàng trả · tỷ lệ % so với tổng doanh thu thuần
               </p>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Bấm vào một danh mục để xem sản phẩm của danh mục đó ở bảng bên dưới.
             </p>
-            <ul className="mt-3 grid gap-x-6 gap-y-1.5 md:grid-cols-2">
-              {report.byCategory.map((c) => {
-                const active = category === c.category;
-                const share =
-                  report.netRevenue > 0 ? Math.round((c.amount / report.netRevenue) * 100) : 0;
-                return (
-                  <li key={c.category} className="min-w-0">
-                    <button
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        const next = active ? "all" : c.category;
-                        setCategory(next);
-                        setProductPage(1);
-                        if (next !== "all") {
-                          productListRef.current?.scrollIntoView({
-                            behavior: "smooth",
-                            block: "start",
-                          });
-                        }
-                      }}
-                      className={cn(
-                        "w-full rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-secondary",
-                        active && "bg-secondary ring-1 ring-primary/40",
-                      )}
-                    >
-                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-sm">
-                        <span className="flex min-w-0 items-center gap-1.5 font-medium">
-                          <ChevronRight
-                            className={cn(
-                              "size-3.5 shrink-0 text-muted-foreground transition-transform",
-                              active && "rotate-90 text-primary",
-                            )}
-                          />
-                          <span className="truncate">{c.category}</span>
-                        </span>
-                        <span className="tabular">
-                          <span className="font-semibold">{formatVND(c.amount)}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {" "}
-                            · {c.sold.toLocaleString("vi-VN")} đã bán
-                            {c.returned > 0 && ` · ${c.returned.toLocaleString("vi-VN")} đã trả`}
-                          </span>
-                        </span>
-                      </div>
-                      <p className="mt-1 pl-5 text-xs text-muted-foreground tabular">
-                        Chiếm {share}% tổng doanh thu thuần
-                      </p>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="admin-table-wrap">
+              <table className="admin-table min-w-[860px]" aria-label="Doanh thu theo danh mục">
+                <thead>
+                  <tr>
+                    <th>Danh mục</th>
+                    <SortTh
+                      numeric
+                      label="Sản phẩm"
+                      sortKey="products"
+                      sort={categorySort}
+                      onSort={setCategorySort}
+                    />
+                    <SortTh
+                      numeric
+                      label="Đã bán"
+                      sortKey="sold"
+                      sort={categorySort}
+                      onSort={setCategorySort}
+                    />
+                    <SortTh
+                      numeric
+                      label="Đã trả"
+                      sortKey="returned"
+                      sort={categorySort}
+                      onSort={setCategorySort}
+                    />
+                    <SortTh
+                      numeric
+                      label="Doanh thu"
+                      sortKey="amount"
+                      sort={categorySort}
+                      onSort={setCategorySort}
+                    />
+                    <SortTh
+                      numeric
+                      label="Tỷ trọng"
+                      sortKey="share"
+                      sort={categorySort}
+                      onSort={setCategorySort}
+                    />
+                  </tr>
+                </thead>
+                <tbody>
+                  {categoryView.map((c) => {
+                    const active = category === c.category;
+                    return (
+                      <tr key={c.category} className={cn(active && "bg-secondary/60")}>
+                        <td className="whitespace-nowrap">
+                          <button
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              const next = active ? "all" : c.category;
+                              setCategory(next);
+                              setProductPage(1);
+                              if (next !== "all") {
+                                productListRef.current?.scrollIntoView({
+                                  behavior: "smooth",
+                                  block: "start",
+                                });
+                              }
+                            }}
+                            className="flex min-w-0 items-center gap-1.5 rounded-full text-left font-medium focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            <ChevronRight
+                              className={cn(
+                                "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                                active && "rotate-90 text-primary",
+                              )}
+                            />
+                            <span className="truncate">{c.category}</span>
+                          </button>
+                        </td>
+                        <td className="text-right tabular text-muted-foreground">
+                          {c.products.toLocaleString("vi-VN")}
+                        </td>
+                        <td className="text-right tabular">{c.sold.toLocaleString("vi-VN")}</td>
+                        <td
+                          className={cn(
+                            "text-right tabular",
+                            c.returned > 0 ? "text-destructive" : "text-muted-foreground",
+                          )}
+                        >
+                          {c.returned > 0 ? c.returned.toLocaleString("vi-VN") : "—"}
+                        </td>
+                        <td className="text-right font-semibold tabular">{formatVND(c.amount)}</td>
+                        <td className="text-right tabular text-muted-foreground">
+                          {shareLabel(c.share)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-border bg-muted/50 font-semibold">
+                    <td>Tất cả danh mục</td>
+                    <td className="text-right tabular">
+                      {categoryTotal.products.toLocaleString("vi-VN")}
+                    </td>
+                    <td className="text-right tabular">
+                      {categoryTotal.sold.toLocaleString("vi-VN")}
+                    </td>
+                    <td className="text-right tabular">
+                      {categoryTotal.returned.toLocaleString("vi-VN")}
+                    </td>
+                    <td className="text-right tabular">{formatVND(categoryTotal.amount)}</td>
+                    <td className="text-right tabular">{shareLabel(categoryTotal.share)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
           </div>
           <Toolbar
             active={
