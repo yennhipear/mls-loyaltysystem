@@ -210,6 +210,35 @@ export function buyerSpending(
     );
 }
 
+export interface MemberGrowth {
+  /** All members, whenever they joined */
+  members: number;
+  /** Members who joined in the period */
+  newMembers: number;
+  /** Members with at least one order dated in the period */
+  buyers: number;
+  /** Members with two or more orders dated in the period */
+  repeatBuyers: number;
+}
+
+/**
+ * Member growth and repeat buying in a period. Orders are counted like `buyerSpending` (every invoice
+ * dated in the period), so the figures agree with the Doanh thu tab rather than with rank progress.
+ */
+export function memberGrowth(
+  invoices: readonly Invoice[],
+  customers: readonly Customer[],
+  inRange: (iso: string) => boolean,
+): MemberGrowth {
+  const spending = buyerSpending(invoices, customers, inRange);
+  return {
+    members: customers.length,
+    newMembers: customers.filter((customer) => inRange(customer.joinedAt)).length,
+    buyers: spending.length,
+    repeatBuyers: spending.filter((row) => row.orders >= 2).length,
+  };
+}
+
 /** Top spenders of one current rank, or of all members. */
 export const topBuyers = (spending: readonly BuyerSpend[], tier: "all" | TierId, limit = 20) =>
   spending.filter((row) => tier === "all" || row.customer.tier === tier).slice(0, limit);

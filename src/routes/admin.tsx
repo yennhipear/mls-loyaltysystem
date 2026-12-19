@@ -5,12 +5,15 @@ import {
   CalendarClock,
   Gift,
   Hourglass,
+  ReceiptText,
+  Repeat,
   ScrollText,
   Settings2,
   ShieldAlert,
   Star,
-  Ticket,
+  UserPlus,
   Users,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -27,8 +30,10 @@ import { ExceptionControls, ResetDemoButton } from "@/components/demo/DemoContro
 import { PrototypeNav } from "@/components/demo/PrototypeNav";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { formatDate, formatPoints } from "@/lib/format";
+import { memberGrowth, salesReport } from "@/lib/admin/sales";
+import { formatDate, formatPoints, formatVND } from "@/lib/format";
 import { cycleById, daysUntilVN } from "@/lib/loyalty/engine";
+import { PRODUCTS } from "@/lib/loyalty/seed";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
 import { cn } from "@/lib/utils";
 
@@ -74,8 +79,12 @@ function AdminPage() {
   const [adminTab, setAdminTab] = useState("revenue");
   const openFlags = state.riskFlags.filter((f) => f.status === "open").length;
   const cycle = cycleById(state.settings.currentCycleId);
-  const members = state.customers.length;
-  const activeMembers = state.customers.filter((c) => c.cycleOrders > 0).length;
+  const inCycle = (iso: string) => {
+    const t = Date.parse(iso);
+    return t >= cycle.start.getTime() && t <= cycle.end.getTime();
+  };
+  const sales = salesReport(state.invoices, PRODUCTS, inCycle);
+  const growth = memberGrowth(state.invoices, state.customers, inCycle);
   const totalBalance = state.customers.reduce((s, c) => s + c.balance, 0);
   const expiringSoon = state.buckets
     .filter(
@@ -85,79 +94,100 @@ function AdminPage() {
         daysUntilVN(now, new Date(b.expiresAt)) <= 30,
     )
     .reduce((s, b) => s + b.remaining, 0);
-  const vouchers = state.customerOffers.filter((o) => o.kind === "voucher");
-  const coupons = state.customerOffers.filter((o) => o.kind === "coupon");
-  const used = (list: typeof vouchers) => list.filter((o) => o.status === "used").length;
-  const stats: { icon: LucideIcon; label: string; value: string; note: string; alert?: boolean }[] =
-    [
-      {
-        icon: Users,
-        label: "Thành viên",
-        value: members.toLocaleString("vi-VN"),
-        note: `${activeMembers} có đơn trong kỳ · ${pct(activeMembers, members)}`,
-      },
-      {
-        icon: Star,
-        label: "Điểm đang lưu hành",
-        value: formatPoints(totalBalance),
-        note: `${formatPoints(expiringSoon)} điểm hết hạn trong 30 ngày`,
-      },
-      {
-        icon: Gift,
-        label: "Voucher đã đổi",
-        value: vouchers.length.toLocaleString("vi-VN"),
-        note: `${used(vouchers)} đã dùng · ${pct(used(vouchers), vouchers.length)}`,
-      },
-      {
-        icon: Ticket,
-        label: "Coupon đã lưu",
-        value: coupons.length.toLocaleString("vi-VN"),
-        note: `${used(coupons)} đã dùng · ${pct(used(coupons), coupons.length)}`,
-      },
-      {
-        icon: Hourglass,
-        label: "Hoá đơn chờ đồng bộ",
-        value: state.queue.length.toLocaleString("vi-VN"),
-        note: openFlags > 0 ? `${openFlags} cờ rủi ro chờ xem xét` : "Không có cờ rủi ro đang mở",
-        alert: openFlags > 0 || state.queue.length > 0,
-      },
-    ];
+  const usedOffers = state.customerOffers.filter((o) => o.status === "used").length;
+  const needsAttention = openFlags > 0 || state.queue.length > 0;
+  const stats: { icon: LucideIcon; label: string; value: string; note: string }[] = [
+    {
+      icon: Wallet,
+      label: "Doanh thu thuần",
+      value: formatVND(sales.netRevenue),
+      note: `Sau giảm giá và ${formatVND(sales.refundTotal)} hoàn trả`,
+    },
+    {
+      icon: ReceiptText,
+      label: "Đơn hàng",
+      value: sales.invoiceCount.toLocaleString("vi-VN"),
+      note: `${sales.memberInvoices} thành viên · ${sales.guestInvoices} khách lẻ`,
+    },
+    {
+      icon: Users,
+      label: "Tổng thành viên",
+      value: growth.members.toLocaleString("vi-VN"),
+      note: `${growth.buyers} có đơn trong kỳ · ${pct(growth.buyers, growth.members)}`,
+    },
+    {
+      icon: UserPlus,
+      label: "Thành viên mới",
+      value: growth.newMembers.toLocaleString("vi-VN"),
+      note: `Gia nhập trong kỳ · ${pct(growth.newMembers, growth.members)} tổng thành viên`,
+    },
+    {
+      icon: Repeat,
+      label: "Tỷ lệ khách tái mua",
+      value: pct(growth.repeatBuyers, growth.buyers),
+      note: `${growth.repeatBuyers}/${growth.buyers} khách mua từ 2 đơn trở lên`,
+    },
+    {
+      icon: Star,
+      label: "Điểm đang lưu hành",
+      value: formatPoints(totalBalance),
+      note: `${formatPoints(expiringSoon)} điểm hết hạn trong 30 ngày`,
+    },
+  ];
   const panel = "mt-6 data-[state=inactive]:hidden";
 
   return (
     <div className="min-h-screen bg-paper">
       <PrototypeNav />
       <main className="mx-auto max-w-[1400px] space-y-6 px-4 py-6 sm:px-8">
-        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="grid grid-cols-1 items-end gap-3 xl:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-[0.25em] text-muted-foreground">
               Back-office
             </p>
             <h1 className="font-display text-3xl font-extrabold">Quản trị chương trình</h1>
           </div>
-          <p className="rounded-full border border-border bg-card px-4 py-2 text-xs text-muted-foreground">
-            Kỳ xét hạng đang mở:{" "}
-            <span className="font-semibold text-foreground tabular">
-              {formatDate(cycle.start.toISOString())} – {formatDate(cycle.end.toISOString())}
-            </span>
-          </p>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <p className="rounded-full border border-border bg-card px-4 py-2 text-xs text-muted-foreground">
+              Kỳ xét hạng đang mở:{" "}
+              <span className="font-semibold text-foreground tabular">
+                {formatDate(cycle.start.toISOString())} – {formatDate(cycle.end.toISOString())}
+              </span>
+            </p>
+            <p className="rounded-full border border-border bg-card px-4 py-2">
+              Ưu đãi đã phát:{" "}
+              <span className="font-semibold text-foreground tabular">
+                {state.customerOffers.length}
+              </span>{" "}
+              · {usedOffers} đã dùng
+            </p>
+            <p
+              className={cn(
+                "flex items-center gap-1.5 rounded-full border px-4 py-2",
+                needsAttention
+                  ? "border-warning bg-warning/25 font-semibold text-warning-foreground"
+                  : "border-border bg-card",
+              )}
+            >
+              <Hourglass className="size-3.5 shrink-0" />
+              {state.queue.length} hoá đơn chờ đồng bộ · {openFlags} cờ rủi ro
+            </p>
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          Tổng quan kỳ xét hạng đang mở
+        </p>
+        <div className="-mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           {stats.map((s) => (
             <div key={s.label} className="rounded-2xl border border-border bg-card p-4 shadow-soft">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-medium text-muted-foreground">{s.label}</p>
-                <span
-                  className={cn(
-                    "grid size-8 shrink-0 place-items-center rounded-full",
-                    s.alert ? "bg-warning/25 text-warning-foreground" : "bg-secondary text-primary",
-                  )}
-                >
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-primary">
                   <s.icon className="size-4" />
                 </span>
               </div>
-              <p className="mt-2 font-display text-3xl font-extrabold tabular">{s.value}</p>
+              <p className="mt-2 font-display text-2xl font-extrabold tabular">{s.value}</p>
               <p className="mt-1 border-t border-border pt-2 text-[11px] text-muted-foreground">
                 {s.note}
               </p>

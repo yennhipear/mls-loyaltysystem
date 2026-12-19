@@ -6,6 +6,7 @@ import {
   buyerSpending,
   invoiceReturnState,
   matchesInvoiceBuyer,
+  memberGrowth,
   salesReport,
   tierSalesReport,
   topBuyers,
@@ -210,5 +211,27 @@ describe("sales by rank and top spenders", () => {
     expect(topBuyers(spending, "gold").map((r) => r.customer.id)).toEqual(["c2", "c1"]);
     expect(topBuyers(spending, "all", 2).map((r) => r.customer.id)).toEqual(["c3", "c2"]);
     expect(buyerSpending(all, customers, (iso) => iso.startsWith("2026-11"))).toEqual([]);
+  });
+
+  it("counts new members and members who bought twice or more in the period", () => {
+    const joined = [
+      "2026-12-01T03:00:00.000Z",
+      "2025-04-18T03:00:00.000Z",
+      "2026-12-13T03:00:00.000Z",
+    ];
+    const members = customers.map((c, i) => ({ ...c, joinedAt: joined[i] ?? "" }));
+    // December: c1 one order, c2 two orders, c3 one order; c1 and c3 joined in December
+    expect(memberGrowth(all, members, december)).toEqual({
+      members: 3,
+      newMembers: 2,
+      buyers: 3,
+      repeatBuyers: 1,
+    });
+    expect(memberGrowth(all, members, (iso) => iso.startsWith("2026-11"))).toEqual({
+      members: 3,
+      newMembers: 0,
+      buyers: 0,
+      repeatBuyers: 0,
+    });
   });
 });
