@@ -234,18 +234,25 @@ export function RevenuePanel() {
   const lowStock = categoryRows.filter((r) => stockLevel(r.onHand) === "low").length;
   const totalStock = productRows.reduce((sum, r) => sum + r.onHand, 0);
 
+  const perMember =
+    report.memberBuyers > 0
+      ? (report.memberInvoices / report.memberBuyers).toLocaleString("vi-VN", {
+          maximumFractionDigits: 1,
+        })
+      : "0";
+  const perInvoice =
+    report.invoiceCount > 0
+      ? (report.unitsSold / report.invoiceCount).toLocaleString("vi-VN", {
+          maximumFractionDigits: 1,
+        })
+      : "0";
+  // Row 1: money flow (gross − discount − refund = net). Row 2: orders and customers.
   const kpis: [string, string, string, string?][] = [
-    ["Doanh thu", formatVND(report.revenue), "Tiền thực thu, sau giảm giá coupon"],
+    ["Doanh thu gộp", formatVND(report.subtotal), "Giá trị hàng bán, trước giảm giá"],
     [
-      "Số đơn hàng",
-      report.invoiceCount.toLocaleString("vi-VN"),
-      `${report.memberInvoices} thành viên · ${report.guestInvoices} khách lẻ`,
-    ],
-    ["Giá trị trung bình / đơn", formatVND(report.averageInvoice), "Doanh thu chia số đơn"],
-    [
-      "Sản phẩm đã bán",
-      report.unitsSold.toLocaleString("vi-VN"),
-      `Giảm giá coupon ${formatVND(report.couponDiscount)}`,
+      "Tiền giảm giá",
+      formatVND(report.couponDiscount),
+      `${report.discountedInvoices} đơn dùng coupon`,
     ],
     [
       "Tiền hoàn trả",
@@ -256,8 +263,24 @@ export function RevenuePanel() {
     [
       "Doanh thu thuần",
       formatVND(report.netRevenue),
-      "Doanh thu trừ tiền hoàn trả",
+      "Sau giảm giá và hoàn trả",
       "text-primary",
+    ],
+    [
+      "Số đơn hàng",
+      report.invoiceCount.toLocaleString("vi-VN"),
+      `${report.memberInvoices} thành viên · ${report.guestInvoices} khách lẻ`,
+    ],
+    [
+      "Khách mua hàng",
+      report.memberBuyers.toLocaleString("vi-VN"),
+      `Thành viên · TB ${perMember} đơn/khách · ${report.guestInvoices} lượt khách lẻ`,
+    ],
+    ["Giá trị trung bình / đơn", formatVND(report.averageInvoice), "Tiền thực thu chia số đơn"],
+    [
+      "Sản phẩm đã bán",
+      report.unitsSold.toLocaleString("vi-VN"),
+      `TB ${perInvoice} sản phẩm/đơn`,
     ],
   ];
   const reset =
@@ -288,7 +311,7 @@ export function RevenuePanel() {
       />
 
       <dl
-        className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6"
+        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
         aria-label="Tổng quan doanh thu"
       >
         {kpis.map(([label, value, note, tone]) => (

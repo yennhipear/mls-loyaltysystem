@@ -58,6 +58,8 @@ describe("salesReport", () => {
     expect([r.memberInvoices, r.guestInvoices]).toEqual([1, 1]);
     expect(r.revenue).toBe(300_000);
     expect(r.couponDiscount).toBe(50_000);
+    expect(r.subtotal).toBe(350_000);
+    expect([r.memberBuyers, r.discountedInvoices]).toEqual([1, 1]);
     expect(r.refundTotal).toBe(80_000);
     expect(r.netRevenue).toBe(220_000);
     expect(r.averageInvoice).toBe(150_000);

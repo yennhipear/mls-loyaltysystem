@@ -46,6 +46,10 @@ export interface SalesReport {
   invoiceCount: number;
   memberInvoices: number;
   guestInvoices: number;
+  /** Distinct members who bought in the period; guests cannot be told apart, so they are not counted here */
+  memberBuyers: number;
+  /** Invoices of the period that used a coupon */
+  discountedInvoices: number;
   /** Goods value before coupons */
   subtotal: number;
   couponDiscount: number;
@@ -128,6 +132,8 @@ export function salesReport(
     invoiceCount: invoices.length,
     memberInvoices: invoices.filter((invoice) => invoice.customerId).length,
     guestInvoices: invoices.filter((invoice) => !invoice.customerId).length,
+    memberBuyers: new Set(invoices.flatMap((invoice) => invoice.customerId ?? [])).size,
+    discountedInvoices: invoices.filter((invoice) => invoice.discount > 0).length,
     subtotal: invoices.reduce((sum, invoice) => sum + invoice.subtotal, 0),
     couponDiscount: invoices.reduce((sum, invoice) => sum + invoice.discount, 0),
     revenue,
