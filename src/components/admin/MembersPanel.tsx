@@ -23,6 +23,7 @@ import {
 import {
   MEMBER_STATUS_LABELS,
   matchesMemberStatus,
+  memberSummary,
   paginate,
   textMatch,
   type MemberStatus,
@@ -99,6 +100,13 @@ export function MembersPanel() {
         dateSort.dir,
       );
   const view = paginate(sorted, page, PAGE_SIZE);
+  const summary = memberSummary(rows);
+  const summaryParts = [
+    `Tổng cộng ${formatPoints(summary.total)} thành viên`,
+    `${formatPoints(summary.orders)} đơn kỳ này (TB ${summary.averageOrders.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} đơn/khách)`,
+    `${formatVND(summary.spend)} chi tiêu (TB ${formatVND(Math.round(summary.averageSpend))}/khách)`,
+    `${formatPoints(summary.points)} điểm khả dụng`,
+  ];
   const active =
     !!query || tier !== "all" || status !== "all" || channel !== "all" ||
     sort !== "spend" ||
@@ -160,6 +168,17 @@ export function MembersPanel() {
           options={SORT_OPTIONS}
         />
       </Toolbar>
+      <p
+        aria-label="Tổng kết thành viên"
+        className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-sm font-semibold tabular"
+      >
+        {summaryParts.map((part, i) => (
+          <span key={part}>
+            {i > 0 && <span aria-hidden className="mr-1.5 text-muted-foreground">·</span>}
+            {part}
+          </span>
+        ))}
+      </p>
       <div className="admin-table-wrap">
         <table className="admin-table min-w-[1080px]">
           <thead>

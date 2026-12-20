@@ -7,6 +7,7 @@ import {
   inDateRange,
   inPeriod,
   matchesMemberStatus,
+  memberSummary,
   offerStatus,
   offerSummary,
   paginate,
@@ -152,6 +153,28 @@ describe("admin views", () => {
     expect(matchesMemberStatus({ ...c, restrictions: { blockRedeem: true } }, "restricted")).toBe(
       true,
     );
+  });
+
+  it("totals member columns across pages and averages over every filtered member", () => {
+    const rows = Array.from({ length: 14 }, (_, i) => ({
+      cycleOrders: i === 0 ? 0 : 3,
+      cycleSpend: i === 0 ? 0 : 1_864_384,
+      balance: i === 0 ? -100 : 1000,
+    }));
+    expect(paginate(rows, 1, 10).items).toHaveLength(10);
+    expect(memberSummary(rows)).toEqual({
+      total: 14, orders: 39, spend: 24_236_992, points: 12_900,
+      averageOrders: 39 / 14, averageSpend: 24_236_992 / 14,
+    });
+    expect(memberSummary(rows.filter((c) => c.cycleOrders === 0))).toEqual({
+      total: 1, orders: 0, spend: 0, points: -100, averageOrders: 0, averageSpend: 0,
+    });
+  });
+
+  it("returns zero totals and averages for an empty member filter", () => {
+    expect(memberSummary([])).toEqual({
+      total: 0, orders: 0, spend: 0, points: 0, averageOrders: 0, averageSpend: 0,
+    });
   });
 });
 

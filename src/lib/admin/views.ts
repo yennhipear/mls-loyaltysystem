@@ -102,6 +102,21 @@ export function matchesMemberStatus(c: Customer, status: MemberStatus): boolean 
   return !c.restrictions && c.balance >= 0;
 }
 
+/** Totals the displayed member columns across all filtered rows, before paging. */
+export function memberSummary(
+  members: readonly Pick<Customer, "cycleOrders" | "cycleSpend" | "balance">[],
+) {
+  const total = members.length;
+  const orders = members.reduce((sum, c) => sum + c.cycleOrders, 0);
+  const spend = members.reduce((sum, c) => sum + c.cycleSpend, 0);
+  const points = members.reduce((sum, c) => sum + c.balance, 0);
+  return {
+    total, orders, spend, points,
+    averageOrders: total ? orders / total : 0,
+    averageSpend: total ? spend / total : 0,
+  };
+}
+
 export const textMatch = (haystack: string, query: string) =>
   haystack.toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi"));
 
