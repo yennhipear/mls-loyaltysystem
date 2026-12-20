@@ -1,4 +1,4 @@
-import type { Customer, Offer, PointBucket } from "@/lib/loyalty/types";
+import type { Customer, CustomerOffer, Offer, PointBucket } from "@/lib/loyalty/types";
 
 /** Presentation helpers for the Admin tables: status labels, period filters and paging. No loyalty rules live here. */
 
@@ -54,6 +54,25 @@ export function offerStatus(o: Offer, now: Date): OfferStatus {
   if (o.stock === 0) return "empty";
   if (o.startAt && Date.parse(o.startAt) > now.getTime()) return "upcoming";
   return "active";
+}
+
+/** Totals the full filtered offer list, not a page. Unlimited allocations stay separate. */
+export function offerSummary(
+  offers: readonly Offer[],
+  claims: readonly Pick<CustomerOffer, "offerId" | "status">[],
+  now: Date,
+) {
+  const ids = new Set(offers.map((o) => o.id));
+  const matchingClaims = claims.filter((co) => ids.has(co.offerId));
+  return {
+    total: offers.length,
+    active: offers.filter((o) => offerStatus(o, now) === "active").length,
+    remaining: offers.reduce((sum, o) => sum + (o.stock ?? 0), 0),
+    unlimited: offers.filter((o) => o.stock === null).length,
+    issued: matchingClaims.length,
+    used: matchingClaims.filter((co) => co.status === "used").length,
+    empty: offers.filter((o) => o.stock === 0).length,
+  };
 }
 
 export type BucketStatus = "valid" | "soon" | "overdue" | "swept";

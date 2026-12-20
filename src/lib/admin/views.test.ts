@@ -8,6 +8,7 @@ import {
   inPeriod,
   matchesMemberStatus,
   offerStatus,
+  offerSummary,
   paginate,
   vietnamDateKey,
   sortByNumber,
@@ -91,6 +92,35 @@ describe("admin views", () => {
     expect(offerStatus(offer({ stock: 0 }), now)).toBe("empty");
     expect(offerStatus(offer({ startAt: "2026-12-20T00:00:00+07:00" }), now)).toBe("upcoming");
     expect(offerStatus(offer({ stock: null }), now)).toBe("active");
+  });
+
+  it("totals all filtered offers and only their claims, independently of paging", () => {
+    const rows = Array.from({ length: 11 }, (_, i) => offer({ id: `o${i}`, stock: 2 }));
+    const claims = [
+      { offerId: "o0", status: "unused" as const },
+      { offerId: "o10", status: "used" as const },
+      { offerId: "outside", status: "used" as const },
+    ];
+    expect(offerSummary(rows, claims, now)).toEqual({
+      total: 11, active: 11, remaining: 22, unlimited: 0, issued: 2, used: 1, empty: 0,
+    });
+    expect(paginate(rows, 1, 10).items).toHaveLength(10);
+    expect(offerSummary(rows.filter((o) => o.id === "o10"), claims, now)).toMatchObject({
+      total: 1, remaining: 2, issued: 1, used: 1,
+    });
+  });
+
+  it("separates unlimited allocations from finite stock and counts depleted offers", () => {
+    expect(offerSummary([
+      offer({ stock: null }),
+      offer({ id: "empty", stock: 0 }),
+      offer({ id: "stopped", status: "stopped", stock: 5 }),
+    ], [], now)).toEqual({
+      total: 3, active: 1, remaining: 5, unlimited: 1, issued: 0, used: 0, empty: 1,
+    });
+    expect(offerSummary([], [], now)).toEqual({
+      total: 0, active: 0, remaining: 0, unlimited: 0, issued: 0, used: 0, empty: 0,
+    });
   });
 
   it("groups point buckets by expiry state", () => {

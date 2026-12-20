@@ -32,6 +32,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import {
   OFFER_STATUS_LABELS,
   offerStatus,
+  offerSummary,
   paginate,
   textMatch,
   type OfferStatus,
@@ -131,6 +132,30 @@ export function OffersPanel() {
       ? sortByNumber(rows, (o) => (dateSort.key === "issued" ? issuedOf(o).total : o.stock), dateSort.dir)
       : sortByDate(rows, (o) => (dateSort.key === "start" ? o.startAt : o.endAt), dateSort.dir);
   const view = paginate(sorted, page, PAGE_SIZE);
+  const summary = offerSummary(rows, state.customerOffers, now);
+  const summaryParts = kind === "voucher"
+    ? [
+        `Tổng cộng ${formatPoints(summary.total)} voucher`,
+        `${formatPoints(summary.remaining)} suất quà còn lại`,
+        `${formatPoints(summary.issued)} lượt khách đã đổi`,
+        `${formatPoints(summary.used)} đã nhận quà tại quầy`,
+      ]
+    : kind === "coupon"
+      ? [
+          `Tổng cộng ${formatPoints(summary.total)} coupon`,
+          `${formatPoints(summary.remaining)} suất còn lại`,
+          `${formatPoints(summary.issued)} lượt khách đã lưu ví`,
+          `${formatPoints(summary.used)} đã áp dụng hoá đơn`,
+        ]
+      : [
+          `Tổng cộng ${formatPoints(summary.total)} ưu đãi`,
+          `${formatPoints(summary.active)} đang diễn ra`,
+          `${formatPoints(summary.remaining)} suất còn lại`,
+          `${formatPoints(summary.issued)} lượt đã phát`,
+          `${formatPoints(summary.used)} đã dùng`,
+        ];
+  if (summary.unlimited > 0)
+    summaryParts.splice(2, 0, `${formatPoints(summary.unlimited)} ưu đãi không giới hạn suất`);
   const active =
     !!query || status !== "all" || tier !== "all" || occasion !== "all" ||
     sort !== "default" ||
@@ -229,6 +254,23 @@ export function OffersPanel() {
         />
       </Toolbar>
 
+      <p
+        aria-label="Tổng kết ưu đãi"
+        className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-sm font-semibold tabular"
+      >
+        {summaryParts.map((part, i) => (
+          <span key={part}>
+            {i > 0 && <span aria-hidden className="mr-1.5 text-muted-foreground">·</span>}
+            {part}
+          </span>
+        ))}
+        {summary.empty > 0 && (
+          <span className="text-destructive">
+            <span aria-hidden className="mr-1.5 text-muted-foreground">·</span>
+            {formatPoints(summary.empty)} {kind === "voucher" ? "hết quà" : kind === "coupon" ? "hết suất" : "hết số lượng"}
+          </span>
+        )}
+      </p>
       <div className="admin-table-wrap">
         <table className="admin-table min-w-[1150px] [&_td]:px-2.5 [&_th]:px-2.5">
           <thead>
