@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Customer, Offer, PointBucket } from "@/lib/loyalty/types";
 import {
   bucketStatus,
+  bucketSummary,
   inAdminDateFilter,
   inDateRange,
   inPeriod,
@@ -13,6 +14,7 @@ import {
   paginate,
   vietnamDateKey,
   sortByNumber,
+  transactionSummary,
 } from "./views";
 
 const now = new Date("2026-12-15T09:00:00+07:00");
@@ -32,6 +34,34 @@ const offer = (patch: Partial<Offer>): Offer => ({
 });
 
 describe("admin views", () => {
+  it("totals each transaction type across all filtered pages, using positive deduction amounts", () => {
+    const rows = [
+      ...Array.from({ length: 16 }, () => ({ type: "earn" as const, points: 100 })),
+      { type: "redeem" as const, points: -200 },
+      { type: "reversal" as const, points: -50 },
+      { type: "expire" as const, points: -30 },
+    ];
+    expect(paginate(rows, 1, 15).items).toHaveLength(15);
+    expect(transactionSummary(rows)).toEqual({ total: 19, earned: 1600, redeemed: 200, reversed: 50, expired: 30 });
+    expect(transactionSummary(rows.filter((tx) => tx.type === "reversal"))).toEqual({ total: 1, earned: 0, redeemed: 0, reversed: 50, expired: 0 });
+    expect(transactionSummary([])).toEqual({ total: 0, earned: 0, redeemed: 0, reversed: 0, expired: 0 });
+  });
+
+  it("totals bucket points by expiry state and distinct members before paging", () => {
+    const base: PointBucket = { id: "b", customerId: "c", month: "2025-12", earned: 100, remaining: 80, expiresAt: "2026-12-31T23:59:59+07:00" };
+    const rows = [
+      ...Array.from({ length: 16 }, (_, i) => ({ ...base, id: `b${i}` })),
+      { ...base, id: "soon", expiresAt: "2026-12-22T23:59:59+07:00", remaining: 20 },
+      { ...base, id: "overdue", expiresAt: "2026-11-30T23:59:59+07:00", remaining: 40 },
+      { ...base, id: "swept", customerId: "c2", sweptAt: "2026-12-01T00:00:00+07:00", remaining: 0, expiredPoints: 70 },
+      { ...base, id: "zero", customerId: "c2", sweptAt: "2026-12-01T00:00:00+07:00", remaining: 0 },
+    ];
+    expect(paginate(rows, 1, 15).items).toHaveLength(15);
+    expect(bucketSummary(rows, now)).toEqual({ total: 20, members: 2, remaining: 1340, soon: 20, overdue: 40, expired: 70 });
+    expect(bucketSummary(rows.filter((b) => bucketStatus(b, now) === "overdue"), now)).toEqual({ total: 1, members: 1, remaining: 40, soon: 0, overdue: 40, expired: 0 });
+    expect(bucketSummary([], now)).toEqual({ total: 0, members: 0, remaining: 0, soon: 0, overdue: 0, expired: 0 });
+  });
+
   it("pages rows and clamps an out-of-range page", () => {
     const rows = Array.from({ length: 23 }, (_, i) => i);
     expect(paginate(rows, 1, 10)).toMatchObject({

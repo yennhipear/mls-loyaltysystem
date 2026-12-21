@@ -19,6 +19,7 @@ import {
   sortByDate,
   sortByNumber,
   textMatch,
+  transactionSummary,
   type DateSort,
   type Period,
 } from "@/lib/admin/views";
@@ -87,8 +88,14 @@ export function TransactionsPanel() {
   if (sort === "high") history.sort((a, b) => b.tx.points - a.tx.points);
   if (sort === "low") history.sort((a, b) => a.tx.points - b.tx.points);
 
-  const added = history.reduce((s, { tx }) => s + Math.max(0, tx.points), 0);
-  const removed = history.reduce((s, { tx }) => s + Math.min(0, tx.points), 0);
+  const summary = transactionSummary(history.map(({ tx }) => tx));
+  const summaryParts = [
+    `Tổng cộng ${formatPoints(summary.total)} giao dịch`,
+    `${formatPoints(summary.earned)} điểm đã tích`,
+    `${formatPoints(summary.redeemed)} điểm đổi quà`,
+    `${formatPoints(summary.reversed)} điểm thu hồi khi trả hàng`,
+    `${formatPoints(summary.expired)} điểm hết hạn`,
+  ];
   const sorted = !dateSort
     ? history
     : dateSort.key === "points" || dateSort.key === "balance"
@@ -151,20 +158,14 @@ export function TransactionsPanel() {
           options={SORT_OPTIONS}
         />
       </Toolbar>
-      <dl className="grid grid-cols-3 gap-3 text-sm" aria-label="Tổng theo bộ lọc">
-        {(
-          [
-            ["Số giao dịch", history.length.toLocaleString("vi-VN"), ""],
-            ["Tổng điểm cộng", `+${formatPoints(added)}`, "text-success"],
-            ["Tổng điểm trừ", formatPoints(removed), "text-destructive"],
-          ] as const
-        ).map(([k, v, tone]) => (
-          <div key={k} className="rounded-xl border border-border bg-card px-4 py-3">
-            <dt className="text-[11px] text-muted-foreground">{k}</dt>
-            <dd className={cn("font-display text-lg font-extrabold tabular", tone)}>{v}</dd>
-          </div>
+      <p aria-label="Tổng kết giao dịch điểm" className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-sm font-semibold tabular">
+        {summaryParts.map((part, i) => (
+          <span key={part}>
+            {i > 0 && <span aria-hidden className="mr-1.5 text-muted-foreground">·</span>}
+            {part}
+          </span>
         ))}
-      </dl>
+      </p>
       <div className="admin-table-wrap">
         <table className="admin-table min-w-[900px]">
           <thead>

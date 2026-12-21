@@ -1,4 +1,4 @@
-import type { Customer, CustomerOffer, Offer, PointBucket } from "@/lib/loyalty/types";
+import type { Customer, CustomerOffer, Offer, PointBucket, PointTransaction } from "@/lib/loyalty/types";
 
 /** Presentation helpers for the Admin tables: status labels, period filters and paging. No loyalty rules live here. */
 
@@ -87,6 +87,36 @@ export function bucketStatus(b: PointBucket, now: Date): BucketStatus {
   if (b.sweptAt) return "swept";
   const days = vnDay(Date.parse(b.expiresAt)) - vnDay(now.getTime());
   return days < 0 ? "overdue" : days <= 7 ? "soon" : "valid";
+}
+
+/** Summaries use all filtered records before paging; return reversals are deductions, not refunds of points. */
+export function transactionSummary(transactions: readonly Pick<PointTransaction, "type" | "points">[]) {
+  const totals = { total: transactions.length, earned: 0, redeemed: 0, reversed: 0, expired: 0 };
+  for (const tx of transactions) {
+    if (tx.type === "earn") totals.earned += tx.points;
+    else if (tx.type === "redeem") totals.redeemed -= tx.points;
+    else if (tx.type === "reversal") totals.reversed -= tx.points;
+    else totals.expired -= tx.points;
+  }
+  return totals;
+}
+
+/** Remaining includes overdue points awaiting sweep; those are not described as spendable. */
+export function bucketSummary(buckets: readonly PointBucket[], now: Date) {
+  const totals = {
+    total: buckets.length, members: new Set(buckets.map((b) => b.customerId)).size,
+    remaining: 0, soon: 0, overdue: 0, expired: 0,
+  };
+  for (const b of buckets) {
+    const status = bucketStatus(b, now);
+    if (status === "swept") totals.expired += b.expiredPoints ?? 0;
+    else {
+      totals.remaining += b.remaining;
+      if (status === "soon") totals.soon += b.remaining;
+      if (status === "overdue") totals.overdue += b.remaining;
+    }
+  }
+  return totals;
 }
 
 export type MemberStatus = "normal" | "restricted" | "negative";

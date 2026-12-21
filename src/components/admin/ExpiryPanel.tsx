@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { EmptyRow, FilterSelect, Pager, Pill, SearchField, SortTh, Toolbar, type Tone } from "@/components/admin/AdminParts";
-import { BUCKET_STATUS_LABELS, bucketStatus, inYearMonth, paginate, sortByDate, sortByNumber, textMatch, type BucketStatus, type DateSort } from "@/lib/admin/views";
+import { BUCKET_STATUS_LABELS, bucketStatus, bucketSummary, inYearMonth, paginate, sortByDate, sortByNumber, textMatch, type BucketStatus, type DateSort } from "@/lib/admin/views";
 import { formatDate, formatPoints, formatTime } from "@/lib/format";
 import { bucketLabel, cycleById, daysUntilVN, nextCycle, startOfMonthVN, endOfMonthVN, type JobSummary } from "@/lib/loyalty/engine";
 import { useLoyalty, useNow } from "@/lib/loyalty/store";
@@ -77,7 +77,15 @@ export function ExpiryPanel() {
     dateSort?.key === "earned" || dateSort?.key === "remaining"
       ? sortByNumber(filtered, (r) => (dateSort.key === "earned" ? r.b.earned : r.b.remaining), dateSort.dir)
       : sortByDate(filtered, (r) => r.b.expiresAt, dateSort?.dir ?? "asc");
-  const remaining = rows.reduce((s, { b }) => s + (b.sweptAt ? 0 : b.remaining), 0);
+  const summary = bucketSummary(filtered.map(({ b }) => b), now);
+  const summaryParts = [
+    `Tổng cộng ${formatPoints(summary.total)} rổ điểm`,
+    `${formatPoints(summary.members)} thành viên`,
+    `${formatPoints(summary.remaining)} điểm còn lại`,
+    `${formatPoints(summary.soon)} điểm sắp hết hạn (7 ngày)`,
+    `${formatPoints(summary.overdue)} điểm quá hạn chờ xử lý`,
+    `${formatPoints(summary.expired)} điểm đã hết hạn`,
+  ];
   const view = paginate(rows, page, PAGE_SIZE);
   const set = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); setPage(1); };
 
@@ -139,10 +147,15 @@ export function ExpiryPanel() {
           <FilterSelect label="Năm" value={year} onChange={set(setYear)} options={yearOptions} />
           <FilterSelect label="Tháng" value={month} onChange={set(setMonth)} options={MONTH_OPTIONS} />
         </Toolbar>
-        <p className="text-sm text-muted-foreground">
-          {rows.length.toLocaleString("vi-VN")} rổ điểm phù hợp · còn lại <span className="font-semibold text-foreground tabular">{formatPoints(remaining)} điểm</span>
-          {dated && basis === "bucket" ? " · điểm kế thừa không có tháng tích nên không nằm trong kết quả" : ""}
+        <p aria-label="Tổng kết rổ điểm" className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-sm font-semibold tabular">
+          {summaryParts.map((part, i) => (
+            <span key={part} className={i === 3 && summary.soon > 0 ? "text-warning-foreground" : i === 4 && summary.overdue > 0 ? "text-destructive" : undefined}>
+              {i > 0 && <span aria-hidden className="mr-1.5 text-muted-foreground">·</span>}
+              {part}
+            </span>
+          ))}
         </p>
+        {dated && basis === "bucket" && <p className="text-xs text-muted-foreground">Điểm kế thừa không có tháng tích nên không nằm trong kết quả.</p>}
         <div className="admin-table-wrap">
           <table className="admin-table min-w-[820px]">
             <thead>

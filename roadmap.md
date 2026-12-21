@@ -88,3 +88,8 @@ PO decisions recorded (Nov 2026): kỳ xét hạng mỗi quý; không dùng chun
 - [x] Mục "Hạng & Top khách" trong tab Doanh thu: bảng theo hạng, Top 20 khách chi tiêu, chi tiết đơn hàng trong kỳ của từng khách
 - [x] Nút sắp xếp cao–thấp / thấp–cao trên mọi cột số của các bảng Quản trị
 - [x] Thêm 10 khách hàng mẫu (tổng 14) đủ các hạng, kèm 30 đơn hàng và 1 lượt trả hàng
+
+## Tổng kết các bảng quản trị còn lại
+- [x] Giao dịch điểm: dòng tổng kết toàn bộ kết quả lọc, phân biệt tích điểm, đổi quà, trả hàng và hết hạn
+- [x] Chốt kỳ & hết hạn: dòng tổng kết rổ điểm, điểm còn lại, sắp hết hạn, chờ xử lý và đã hết hạn
+- [x] Kiểm thử tính tổng, bộ lọc, phân trang và màn hình hẹp
